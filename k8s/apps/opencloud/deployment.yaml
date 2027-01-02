@@ -1,0 +1,185 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencloud
+  namespace: default
+  labels:
+    app: opencloud
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: opencloud
+  template:
+    metadata:
+      labels:
+        app: opencloud
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+      initContainers:
+        - name: fix-permissions
+          image: busybox:1.37.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - chown -R 1000:1000 /etc/opencloud /var/lib/opencloud
+          volumeMounts:
+            - name: opencloud-config
+              mountPath: /etc/opencloud
+            - name: opencloud-data
+              mountPath: /var/lib/opencloud
+        - name: opencloud-init
+          image: opencloudeu/opencloud-rolling:9.2.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+          command:
+            - sh
+            - -c
+            - |
+              if [ ! -f /etc/opencloud/opencloud.yaml ]; then
+                opencloud init --insecure=false
+              fi
+          env:
+            - name: OC_URL
+              value: https://cloud.homelab.example.com
+            - name: OC_INSECURE
+              value: "false"
+            - name: PROXY_TLS
+              value: "false"
+          volumeMounts:
+            - name: opencloud-config
+              mountPath: /etc/opencloud
+            - name: opencloud-data
+              mountPath: /var/lib/opencloud
+      containers:
+        - name: opencloud
+          image: opencloudeu/opencloud-rolling:9.2.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+          args:
+            - server
+          ports:
+            - name: http
+              containerPort: 9200
+              protocol: TCP
+          env:
+            - name: TZ
+              value: Europe/London
+            - name: OC_URL
+              value: https://cloud.homelab.example.com
+            - name: OC_INSECURE
+              value: "false"
+            - name: OC_EXCLUDE_RUN_SERVICES
+              value: idp
+            - name: PROXY_HTTP_ADDR
+              value: 0.0.0.0:9200
+            - name: PROXY_TLS
+              value: "false"
+            - name: OC_OIDC_ISSUER
+              value: https://auth.homelab.example.com
+            - name: WEB_OIDC_CLIENT_ID
+              value: opencloud-web
+            - name: WEB_OIDC_SCOPE
+              value: openid profile email groups offline_access
+            - name: WEBFINGER_WEB_OIDC_CLIENT_ID
+              value: opencloud-web
+            - name: WEBFINGER_WEB_OIDC_CLIENT_SCOPES
+              value: openid profile email groups offline_access
+            - name: WEBFINGER_DESKTOP_OIDC_CLIENT_ID
+              value: opencloud-desktop
+            - name: WEBFINGER_DESKTOP_OIDC_CLIENT_SCOPES
+              value: openid profile email groups offline_access
+            - name: WEBFINGER_ANDROID_OIDC_CLIENT_ID
+              value: opencloud-android
+            - name: WEBFINGER_ANDROID_OIDC_CLIENT_SCOPES
+              value: openid profile email groups offline_access
+            - name: WEBFINGER_IOS_OIDC_CLIENT_ID
+              value: opencloud-ios
+            - name: WEBFINGER_IOS_OIDC_CLIENT_SCOPES
+              value: openid profile email groups offline_access
+            - name: PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD
+              value: jwt
+            - name: PROXY_OIDC_REWRITE_WELLKNOWN
+              value: "true"
+            - name: PROXY_AUTOPROVISION_ACCOUNTS
+              value: "true"
+            - name: PROXY_USER_OIDC_CLAIM
+              value: preferred_username
+            - name: PROXY_AUTOPROVISION_CLAIM_USERNAME
+              value: preferred_username
+            - name: PROXY_AUTOPROVISION_CLAIM_EMAIL
+              value: email
+            - name: PROXY_AUTOPROVISION_CLAIM_DISPLAYNAME
+              value: name
+            - name: PROXY_AUTOPROVISION_CLAIM_GROUPS
+              value: groups
+            - name: PROXY_ROLE_ASSIGNMENT_DRIVER
+              value: default
+            - name: PROXY_CSP_CONFIG_FILE_LOCATION
+              value: /etc/opencloud-csp/csp.yaml
+          startupProbe:
+            httpGet:
+              path: /config.json
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: cloud.homelab.example.com
+            failureThreshold: 30
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /config.json
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: cloud.homelab.example.com
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /config.json
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: cloud.homelab.example.com
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          volumeMounts:
+            - name: opencloud-config
+              mountPath: /etc/opencloud
+            - name: opencloud-data
+              mountPath: /var/lib/opencloud
+            - name: opencloud-csp
+              mountPath: /etc/opencloud-csp/csp.yaml
+              subPath: csp.yaml
+              readOnly: true
+      volumes:
+        - name: opencloud-config
+          persistentVolumeClaim:
+            claimName: opencloud-config
+        - name: opencloud-data
+          persistentVolumeClaim:
+            claimName: opencloud-data
+        - name: opencloud-csp
+          configMap:
+            name: opencloud-csp

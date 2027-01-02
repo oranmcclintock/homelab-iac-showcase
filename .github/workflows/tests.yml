@@ -1,0 +1,52 @@
+name: Integration Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Connect to Tailscale Network
+        uses: tailscale/github-action@4e4c49acaa9818630ce0bd7a564372c17e33fb4d # v2
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          args: --accept-routes
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add Server to known_hosts
+        run: |
+          set -euo pipefail
+          TARGET="${{ secrets.SERVER_HOST }}"
+          if [ -z "$TARGET" ] || ! ping -c 1 "$TARGET" >/dev/null 2>&1; then
+            TARGET="100.64.0.10"
+          fi
+          mkdir -p ~/.ssh
+          for i in 1 2 3 4 5; do
+            if ssh-keyscan -T 5 -H "$TARGET" > /tmp/known_hosts.tmp && [ -s /tmp/known_hosts.tmp ]; then
+              cat /tmp/known_hosts.tmp >> ~/.ssh/known_hosts
+              rm -f /tmp/known_hosts.tmp
+              echo "TARGET_HOST=$TARGET" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Failed to scan SSH host key for ${TARGET} after 5 attempts" >&2
+          exit 1
+
+      - name: Run Integration Tests
+        run: |
+          chmod +x tests/*.sh
+          ./tests/run_tests.sh "$TARGET_HOST" "${{ secrets.SERVER_USER }}"

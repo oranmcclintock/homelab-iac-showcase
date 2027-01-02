@@ -1,0 +1,145 @@
+name: Rust Release CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "rust-platform-operator/**"
+      - "rust-edge-gateway/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "rust-platform-operator/**"
+      - "rust-edge-gateway/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rust-check:
+    name: Rust check (${{ matrix.crate }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - rust-platform-operator
+          - rust-edge-gateway
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Ensure rustfmt and clippy components
+        run: |
+          set -euo pipefail
+          rustup component add rustfmt clippy
+
+      - name: Format, lint, and test
+        working-directory: ${{ matrix.crate }}
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+  build-sign-attest:
+    name: Build, SBOM, and sign (${{ matrix.crate }})
+    needs: rust-check
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - rust-platform-operator
+          - rust-edge-gateway
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build and push container image
+        id: build
+        env:
+          CRATE: ${{ matrix.crate }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_REPO="ghcr.io/${OWNER}/${CRATE}"
+          IMAGE_VERSION_TAG="${IMAGE_REPO}:v0.1.0"
+          IMAGE_SHA_TAG="${IMAGE_REPO}:sha-${GITHUB_SHA::7}"
+
+          docker build \
+            --file "${CRATE}/Dockerfile" \
+            --tag "${IMAGE_VERSION_TAG}" \
+            --tag "${IMAGE_SHA_TAG}" \
+            "${CRATE}"
+
+          TRIVY_VERSION="0.77.0"
+          curl -sSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tar.gz
+          tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+          sudo install -m 0755 /tmp/trivy /usr/local/bin/trivy
+          trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "${IMAGE_SHA_TAG}"
+
+          docker push "${IMAGE_VERSION_TAG}"
+          docker push "${IMAGE_SHA_TAG}"
+
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_SHA_TAG}")"
+          echo "image_digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+          echo "image_sha_tag=${IMAGE_SHA_TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install syft and cosign
+        run: |
+          set -euo pipefail
+          SYFT_VERSION="1.20.0"
+          curl -sSL "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" -o /tmp/syft.tar.gz
+          tar -xzf /tmp/syft.tar.gz -C /tmp syft
+          sudo install -m 0755 /tmp/syft /usr/local/bin/syft
+
+          COSIGN_VERSION="2.4.1"
+          curl -sSL "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64" -o /tmp/cosign
+          sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
+
+      - name: Generate CycloneDX SBOM
+        env:
+          CRATE: ${{ matrix.crate }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.image_digest }}
+        run: |
+          set -euo pipefail
+          syft "${IMAGE_DIGEST}" -o "cyclonedx-json=sbom-${CRATE}.cdx.json"
+
+      - name: Sign image and attest SBOM with keyless Cosign
+        env:
+          CRATE: ${{ matrix.crate }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.image_digest }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "${IMAGE_DIGEST}"
+          cosign attest --yes \
+            --predicate "sbom-${CRATE}.cdx.json" \
+            --type cyclonedx \
+            "${IMAGE_DIGEST}"

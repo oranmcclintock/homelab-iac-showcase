@@ -1,0 +1,135 @@
+name: HA E2E Simulation (k3d)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 0"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  ha-e2e:
+    name: 3-node k3d HA and PDB verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install k3d and kubectl
+        run: |
+          set -euo pipefail
+          K3D_VERSION="5.8.3"
+          curl -sSL "https://github.com/k3d-io/k3d/releases/download/v${K3D_VERSION}/k3d-linux-amd64" -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+
+          KUBECTL_VERSION="1.32.2"
+          curl -sSL "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /tmp/kubectl
+          sudo install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
+
+      - name: Create ephemeral 3-node k3d cluster
+        run: |
+          set -euo pipefail
+          k3d cluster create ha-e2e --servers 1 --agents 2 --wait
+          kubectl get nodes -o wide
+
+      - name: Apply platform-rust namespace and PDB manifests
+        run: |
+          set -euo pipefail
+          kubectl apply -f k8s/namespaces/platform-rust.yaml
+          kubectl apply -f k8s/apps/rust-edge-gateway/pdb.yaml
+
+      - name: Build rust-edge-gateway from source and import into k3d
+        run: |
+          set -euo pipefail
+          docker build --file rust-edge-gateway/Dockerfile --tag rust-edge-gateway:e2e rust-edge-gateway
+          k3d image import rust-edge-gateway:e2e -c ha-e2e
+
+      - name: Deploy HA test workload with topologySpreadConstraints
+        run: |
+          set -euo pipefail
+          cat <<'EOF' | kubectl apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: rust-edge-gateway-ha-sim
+            namespace: platform-rust
+          spec:
+            replicas: 2
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: rust-edge-gateway
+            template:
+              metadata:
+                labels:
+                  app.kubernetes.io/name: rust-edge-gateway
+              spec:
+                topologySpreadConstraints:
+                  - maxSkew: 1
+                    topologyKey: kubernetes.io/hostname
+                    whenUnsatisfiable: DoNotSchedule
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: rust-edge-gateway
+                containers:
+                  - name: rust-edge-gateway
+                    image: rust-edge-gateway:e2e
+                    imagePullPolicy: Never
+                    ports:
+                      - containerPort: 8080
+                    securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65534
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop:
+                          - ALL
+                      seccompProfile:
+                        type: RuntimeDefault
+                    readinessProbe:
+                      httpGet:
+                        path: /healthz
+                        port: 8080
+                      initialDelaySeconds: 2
+                      periodSeconds: 2
+          EOF
+          kubectl -n platform-rust rollout status deployment/rust-edge-gateway-ha-sim --timeout=120s
+
+      - name: Verify PDB, topology spread, and node drain simulation
+        run: |
+          set -euo pipefail
+          kubectl -n platform-rust get pdb -o wide
+          kubectl -n platform-rust get pods -o wide
+
+          UNIQUE_NODES="$(kubectl -n platform-rust get pods -l app.kubernetes.io/name=rust-edge-gateway -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | wc -l)"
+          if [ "${UNIQUE_NODES}" -lt 2 ]; then
+            echo "Expected pods spread across at least 2 nodes, got ${UNIQUE_NODES}"
+            exit 1
+          fi
+
+          ALLOWED_DISRUPTIONS="$(kubectl -n platform-rust get pdb rust-edge-gateway -o jsonpath='{.status.disruptionsAllowed}')"
+          if [ "${ALLOWED_DISRUPTIONS:-0}" -ne 1 ]; then
+            echo "Expected PDB ALLOWED DISRUPTIONS to be 1 before drain, got ${ALLOWED_DISRUPTIONS:-0}"
+            exit 1
+          fi
+
+          TARGET_NODE="$(kubectl -n platform-rust get pods -l app.kubernetes.io/name=rust-edge-gateway -o jsonpath='{.items[0].spec.nodeName}')"
+          echo "Simulating drain on node: ${TARGET_NODE}"
+          kubectl drain "${TARGET_NODE}" --ignore-daemonsets --delete-emptydir-data --timeout=120s
+
+          READY_REPLICAS="$(kubectl -n platform-rust get deployment rust-edge-gateway-ha-sim -o jsonpath='{.status.readyReplicas}')"
+          if [ "${READY_REPLICAS:-0}" -lt 1 ]; then
+            echo "Expected at least 1 ready replica after drain, got ${READY_REPLICAS:-0}"
+            exit 1
+          fi
+
+          kubectl uncordon "${TARGET_NODE}"
+          kubectl -n platform-rust rollout status deployment/rust-edge-gateway-ha-sim --timeout=120s
+
+      - name: Tear down ephemeral k3d cluster
+        if: always()
+        run: k3d cluster delete ha-e2e || true

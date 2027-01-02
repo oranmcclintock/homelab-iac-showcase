@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: windmill-db
+  name: windmill-db
+  namespace: default
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: windmill-db
+  template:
+    metadata:
+      labels:
+        app: windmill-db
+    spec:
+      containers:
+      - name: windmill-db
+        image: postgres:18
+        env:
+        - name: POSTGRES_USER
+          value: postgres
+        - name: POSTGRES_DB
+          value: windmill
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: homelab-secrets
+              key: WINDMILL_DB_PASSWORD
+        ports:
+        - containerPort: 5432
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - postgres
+            - -d
+            - windmill
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - postgres
+            - -d
+            - windmill
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        volumeMounts:
+        - name: windmill-db-data
+          mountPath: /var/lib/postgresql
+        - name: dshm
+          mountPath: /dev/shm
+      volumes:
+      - name: windmill-db-data
+        persistentVolumeClaim:
+          claimName: windmill-db-data
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi

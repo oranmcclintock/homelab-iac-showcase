@@ -1,0 +1,20 @@
+---
+- name: Install Tailscale
+  ansible.builtin.shell: curl -fsSL https://tailscale.com/install.sh | sh
+  args:
+    creates: /usr/bin/tailscale
+  when: ansible_os_family == "Debian"
+
+- name: Check Tailscale status
+  ansible.builtin.command: tailscale status
+  register: ts_status
+  failed_when: false
+  changed_when: false
+
+- name: Authenticate Tailscale
+  ansible.builtin.command: tailscale up --authkey "{{ tailscale_authkey }}"
+  when: >
+    ansible_os_family == "Debian" and 
+    tailscale_authkey is defined and 
+    tailscale_authkey != '' and
+    ('Logged out' in ts_status.stdout or 'node not found' in ts_status.stdout or ts_status.rc != 0)

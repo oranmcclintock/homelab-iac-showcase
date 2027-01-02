@@ -1,0 +1,35 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: homelab-auth-http
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  jobName: blackbox-auth-http
+  interval: 60s
+  scrapeTimeout: 15s
+  module: http_auth_ok
+  prober:
+    url: blackbox-exporter.monitoring.svc.cluster.local:9115
+    scheme: http
+    path: /probe
+  targets:
+    staticConfig:
+      static:
+        - https://requests.homelab.example.com
+        - https://adguard.homelab.example.com
+        - https://portainer.homelab.example.com
+        - https://prowlarr.homelab.example.com
+        - https://sonarr.homelab.example.com
+        - https://radarr.homelab.example.com
+        - https://qbittorrent.homelab.example.com
+        - https://argocd.homelab.example.com
+        - https://speed.homelab.example.com
+        - https://glances.homelab.example.com
+        - https://pdf.homelab.example.com
+        - https://tools.homelab.example.com
+        - https://shelfarr.homelab.example.com
+        - https://finance.homelab.example.com
+      labels:
+        probe_group: auth-http

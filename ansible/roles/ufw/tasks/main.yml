@@ -1,0 +1,92 @@
+---
+- name: Disable IPv6 in UFW
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^IPV6='
+    line: IPV6=no
+  when: ansible_os_family == "Debian"
+
+- name: Set UFW default forward policy to ACCEPT for Kubernetes CNI
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^DEFAULT_FORWARD_POLICY='
+    line: DEFAULT_FORWARD_POLICY="ACCEPT"
+  when: ansible_os_family == "Debian"
+  register: ufw_forward_policy
+
+- name: Reload UFW to apply forward policy
+  ansible.builtin.command: ufw reload
+  when: ufw_forward_policy.changed and ansible_os_family == "Debian"
+
+- name: Restart K3s to restore iptables rules flushed by UFW reload
+  ansible.builtin.systemd:
+    name: k3s
+    state: restarted
+  when: ufw_forward_policy.changed and ansible_os_family == "Debian"
+
+- name: Configure UFW firewall
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+    comment: "Allow essential port {{ item }}"
+  loop:
+    - "22"
+    - "80"
+    - "443"
+    - "6443"
+  when: ansible_os_family == "Debian"
+  register: ufw_ports
+
+- name: Allow K3s Pod network (Flannel)
+  community.general.ufw:
+    rule: allow
+    src: 10.42.0.0/16
+    comment: "Allow K3s Pod Network"
+  when: ansible_os_family == "Debian"
+  register: ufw_pod
+
+- name: Allow K3s Service network
+  community.general.ufw:
+    rule: allow
+    src: 10.43.0.0/16
+    comment: "Allow K3s Service Network"
+  when: ansible_os_family == "Debian"
+  register: ufw_svc
+
+- name: Allow Tailscale network
+  community.general.ufw:
+    rule: allow
+    src: 100.64.0.0/10
+    comment: "Allow Tailscale Network"
+  when: ansible_os_family == "Debian"
+  register: ufw_ts
+
+- name: Allow Tailscale WireGuard UDP
+  community.general.ufw:
+    rule: allow
+    port: "41641"
+    proto: udp
+    comment: "Allow Tailscale WireGuard"
+  when: ansible_os_family == "Debian"
+
+- name: Allow AdGuardHome DNS
+  community.general.ufw:
+    rule: allow
+    port: "53"
+    proto: "{{ item }}"
+    comment: "Allow AdGuardHome DNS ({{ item }})"
+  loop:
+    - tcp
+    - udp
+  when: ansible_os_family == "Debian"
+
+- name: Enable UFW firewall with default deny
+  community.general.ufw:
+    state: enabled
+    default: deny
+    logging: 'off'
+  when: ansible_os_family == "Debian"
+  register: ufw_enable
+
+

@@ -1,0 +1,104 @@
+name: Deploy Homelab GitOps
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-homelab-gitops
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install sshpass
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sshpass
+
+      - name: Setup Ansible
+        run: |
+          python3 -m pip install --upgrade pip
+          pip3 install ansible cryptography
+          
+      - name: Install Ansible Collections
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            if ansible-galaxy collection install --no-cache -r ansible/requirements.yml; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "ansible-galaxy collection install failed after 3 attempts" >&2
+          exit 1
+
+      - name: Connect to Tailscale Network
+        uses: tailscale/github-action@4e4c49acaa9818630ce0bd7a564372c17e33fb4d # v2
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          args: --accept-routes
+
+      - name: Fix Tailscale MTU for Ansible
+        run: sudo ip link set dev tailscale0 mtu 1024
+
+      - name: Add Server to known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          for i in 1 2 3 4 5; do
+            if ssh-keyscan -T 5 -H 100.64.0.10 > /tmp/known_hosts.tmp && [ -s /tmp/known_hosts.tmp ]; then
+              cat /tmp/known_hosts.tmp >> ~/.ssh/known_hosts
+              rm -f /tmp/known_hosts.tmp
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Failed to scan SSH host key for 100.64.0.10 after 5 attempts" >&2
+          exit 1
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Write Ansible Vault Password File
+        run: |
+          printf '%s\n' "${{ secrets.ANSIBLE_VAULT_PASSWORD }}" > /tmp/.ansible_vault_pass
+          chmod 600 /tmp/.ansible_vault_pass
+
+      - name: Run Ansible Playbook
+        env:
+          ANSIBLE_VAULT_PASSWORD_FILE: /tmp/.ansible_vault_pass
+        run: |
+          # Deploy host & k3s baseline
+          ansible-playbook -i ansible/inventory.ini ansible/deploy.yml \
+            --extra-vars "ansible_user=${{ secrets.SERVER_USER }}" \
+            --extra-vars "ansible_become_pass=${{ secrets.BECOME_PASSWORD }}" \
+            --extra-vars "tailscale_authkey=${{ secrets.TAILSCALE_AUTHKEY }}"
+
+      - name: Run Integration Tests
+        env:
+          ANSIBLE_VAULT_PASSWORD_FILE: /tmp/.ansible_vault_pass
+        run: |
+          ansible homelab-k3s-node -i ansible/inventory.ini -m command -a "ufw status" -b --extra-vars "ansible_user=${{ secrets.SERVER_USER }}" --extra-vars "ansible_become_pass=${{ secrets.BECOME_PASSWORD }}" | grep -i active
+          ansible homelab-k3s-node -i ansible/inventory.ini -m command -a "systemctl is-active k3s tailscaled" -b --extra-vars "ansible_user=${{ secrets.SERVER_USER }}" --extra-vars "ansible_become_pass=${{ secrets.BECOME_PASSWORD }}"
+          ansible homelab-k3s-node -i ansible/inventory.ini -m command -a "k3s kubectl get nodes" -b --extra-vars "ansible_user=${{ secrets.SERVER_USER }}" --extra-vars "ansible_become_pass=${{ secrets.BECOME_PASSWORD }}" | grep -w Ready
+          ansible homelab-k3s-node -i ansible/inventory.ini -m command -a "k3s kubectl get pods -A" -b --extra-vars "ansible_user=${{ secrets.SERVER_USER }}" --extra-vars "ansible_become_pass=${{ secrets.BECOME_PASSWORD }}"
+          # Configure automated nightly backups
+          ansible-playbook -i ansible/inventory.ini ansible/backup.yml \
+            --extra-vars "ansible_user=${{ secrets.SERVER_USER }}" \
+            --extra-vars "ansible_become_pass=${{ secrets.BECOME_PASSWORD }}" \
+            --extra-vars "tailscale_authkey=${{ secrets.TAILSCALE_AUTHKEY }}"
+
+      - name: Cleanup Ansible Vault Password File
+        if: always()
+        run: rm -f /tmp/.ansible_vault_pass

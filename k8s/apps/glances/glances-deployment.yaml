@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: glances
+  name: glances
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: glances
+  template:
+    metadata:
+      labels:
+        app: glances
+    spec:
+      containers:
+      - env:
+        - name: GLANCES_OPT
+          value: -w
+        - name: TZ
+          value: Europe/London
+        image: nicolargo/glances:4.3.0.8-full
+        imagePullPolicy: IfNotPresent
+        name: glances
+        ports:
+        - containerPort: 61208
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+        volumeMounts:
+        - mountPath: /etc/os-release
+          name: glances-data-1
+          readOnly: true
+      volumes:
+      - name: glances-data-1
+        hostPath:
+          path: /etc/os-release

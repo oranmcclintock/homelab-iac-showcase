@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rust-edge-gateway
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-edge-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rust-edge-gateway

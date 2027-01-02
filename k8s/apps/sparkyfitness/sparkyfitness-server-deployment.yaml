@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sparkyfitness-server
+  namespace: default
+  labels:
+    app: sparkyfitness-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sparkyfitness-server
+  template:
+    metadata:
+      labels:
+        app: sparkyfitness-server
+    spec:
+      containers:
+        - name: sparkyfitness-server
+          image: codewithcj/sparkyfitness_server:latest
+          env:
+            - name: SPARKY_FITNESS_DB_HOST
+              value: "pg-shared-rw"
+            - name: SPARKY_FITNESS_DB_PORT
+              value: "5432"
+            - name: SPARKY_FITNESS_DB_NAME
+              value: "sparkyfitness_db"
+            - name: SPARKY_FITNESS_DB_USER
+              value: "sparky"
+            - name: SPARKY_FITNESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: SPARKY_FITNESS_DB_PASSWORD
+            - name: SPARKY_FITNESS_APP_DB_USER
+              value: "sparky_app"
+            - name: SPARKY_FITNESS_APP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: SPARKY_FITNESS_APP_DB_PASSWORD
+            - name: SPARKY_FITNESS_FRONTEND_URL
+              value: "https://sparkyfitness.homelab.example.com"
+            - name: SPARKY_FITNESS_API_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: SPARKY_FITNESS_API_ENCRYPTION_KEY
+            - name: BETTER_AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: BETTER_AUTH_SECRET
+            - name: NODE_ENV
+              value: "production"
+            - name: TZ
+              value: "Etc/UTC"
+            - name: SPARKY_FITNESS_LOG_LEVEL
+              value: "INFO"
+            - name: SPARKY_FITNESS_PUBLIC_API_DOCS
+              value: "false"
+            - name: SPARKY_FITNESS_DISABLE_SIGNUP
+              value: "false"
+            - name: SPARKY_FITNESS_FORCE_EMAIL_LOGIN
+              value: "true"
+            - name: PUID
+              value: "1000"
+            - name: GUID
+              value: "1000"
+          ports:
+            - containerPort: 3010
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          volumeMounts:
+            - name: backup
+              mountPath: /app/SparkyFitnessServer/backup
+            - name: uploads
+              mountPath: /app/SparkyFitnessServer/uploads
+      volumes:
+        - name: backup
+          persistentVolumeClaim:
+            claimName: sparkyfitness-server-backup
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: sparkyfitness-server-uploads

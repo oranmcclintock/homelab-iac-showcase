@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rust-platform-operator
+  namespace: platform-rust
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rust-platform-operator
+rules:
+  - apiGroups:
+      - platform.homelab.example.com
+    resources:
+      - platformguards
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - platform.homelab.example.com
+    resources:
+      - platformguards/status
+    verbs:
+      - get
+      - patch
+      - update
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rust-platform-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rust-platform-operator
+subjects:
+  - kind: ServiceAccount
+    name: rust-platform-operator
+    namespace: platform-rust

@@ -1,0 +1,21 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: windmill-ingress
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`windmill.homelab.example.com`) && (PathPrefix(`/ws/`) || PathPrefix(`/ws_mp/`) || PathPrefix(`/ws_debug/`))
+    services:
+    - name: windmill-extra
+      port: 3000
+  - kind: Rule
+    match: Host(`windmill.homelab.example.com`)
+    services:
+    - name: windmill-server
+      port: 8000
+  tls:
+    certResolver: cloudflare

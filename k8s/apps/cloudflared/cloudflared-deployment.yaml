@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: default
+  labels:
+    app: cloudflared
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloudflared
+  template:
+    metadata:
+      annotations:
+        config/revision: "2026-11-25-crucible"
+      labels:
+        app: cloudflared
+    spec:
+      initContainers:
+      - name: init-credentials
+        image: busybox:1.36
+        command:
+        - sh
+        - -c
+        - |
+          set -e
+          TOKEN_DATA=$(echo -n "$TUNNEL_TOKEN" | base64 -d)
+          ACCOUNT_ID=$(echo "$TOKEN_DATA" | sed -n 's/.*"a":"\([^"]*\)".*/\1/p')
+          TUNNEL_ID=$(echo "$TOKEN_DATA" | sed -n 's/.*"t":"\([^"]*\)".*/\1/p')
+          TUNNEL_SECRET=$(echo "$TOKEN_DATA" | sed -n 's/.*"s":"\([^"]*\)".*/\1/p')
+          cat <<EOF > /etc/cloudflared/creds/credentials.json
+          {
+            "AccountTag": "$ACCOUNT_ID",
+            "TunnelID": "$TUNNEL_ID",
+            "TunnelSecret": "$TUNNEL_SECRET"
+          }
+          EOF
+        env:
+        - name: TUNNEL_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: cloudflared-secret
+              key: TUNNEL_TOKEN
+        volumeMounts:
+        - name: creds
+          mountPath: /etc/cloudflared/creds
+      containers:
+      - name: cloudflared
+        image: cloudflare/cloudflared:2025.4.2
+        imagePullPolicy: IfNotPresent
+        args:
+        - tunnel
+        - --config
+        - /etc/cloudflared/config/config.yaml
+        - run
+        volumeMounts:
+        - name: config
+          mountPath: /etc/cloudflared/config
+          readOnly: true
+        - name: creds
+          mountPath: /etc/cloudflared/creds
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 50Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+      volumes:
+      - name: config
+        configMap:
+          name: cloudflared-config
+      - name: creds
+        emptyDir: {}

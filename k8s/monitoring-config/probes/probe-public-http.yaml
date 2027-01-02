@@ -1,0 +1,37 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: homelab-public-http
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  jobName: blackbox-public-http
+  interval: 60s
+  scrapeTimeout: 15s
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.monitoring.svc.cluster.local:9115
+    scheme: http
+    path: /probe
+  targets:
+    staticConfig:
+      static:
+        - https://gitea.homelab.example.com
+        - https://jellyfin.homelab.example.com
+        - https://vault.homelab.example.com
+        - https://immich.homelab.example.com
+        - https://grafana.homelab.example.com
+        - https://windmill.homelab.example.com
+        - https://audiobookshelf.homelab.example.com
+        - https://sparkyfitness.homelab.example.com
+        - https://notes.homelab.example.com
+        - https://grace.homelab.example.com
+        - https://paperless.homelab.example.com
+        - https://checkin.homelab.example.com
+        - https://schemafirst.homelab.example.com
+        - https://oranmcclintock.com
+        - https://auth.homelab.example.com/api/health
+        - https://cloud.homelab.example.com
+      labels:
+        probe_group: public-http

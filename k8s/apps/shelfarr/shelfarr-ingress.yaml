@@ -1,0 +1,18 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: shelfarr
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - match: Host(`shelfarr.homelab.example.com`)
+    kind: Rule
+    services:
+    - name: shelfarr
+      port: 5056
+    middlewares:
+    - name: authelia-forwardauth
+  tls:
+    certResolver: cloudflare

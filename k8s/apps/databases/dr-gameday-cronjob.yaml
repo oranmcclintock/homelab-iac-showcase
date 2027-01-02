@@ -1,0 +1,212 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dr-gameday
+  namespace: default
+  labels:
+    app.kubernetes.io/name: dr-gameday
+    app.kubernetes.io/part-of: homelab-databases
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dr-gameday
+  namespace: default
+  labels:
+    app.kubernetes.io/name: dr-gameday
+    app.kubernetes.io/part-of: homelab-databases
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    resourceNames: ["pg-restore-gameday"]
+    verbs: ["delete"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["backups"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    resourceNames: ["pg-restore-gameday-1"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dr-gameday
+  namespace: default
+  labels:
+    app.kubernetes.io/name: dr-gameday
+    app.kubernetes.io/part-of: homelab-databases
+subjects:
+  - kind: ServiceAccount
+    name: dr-gameday
+    namespace: default
+roleRef:
+  kind: Role
+  name: dr-gameday
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dr-gameday-verify
+  namespace: default
+  labels:
+    app.kubernetes.io/name: dr-gameday-verify
+    app.kubernetes.io/part-of: homelab-databases
+spec:
+  schedule: "30 4 1 * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 3600
+      activeDeadlineSeconds: 720
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: dr-gameday-verify
+            app.kubernetes.io/part-of: homelab-databases
+        spec:
+          serviceAccountName: dr-gameday
+          restartPolicy: Never
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: dr-gameday-verify
+              image: alpine/k8s:1.32.2
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  CLUSTER_NAME="pg-shared"
+                  RESTORE_NAME="pg-restore-gameday"
+                  NAMESPACE="default"
+                  CHECKED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+                  cleanup() {
+                    kubectl -n "${NAMESPACE}" delete cluster.postgresql.cnpg.io "${RESTORE_NAME}" --ignore-not-found --wait=true >/dev/null 2>&1 || true
+                  }
+                  trap cleanup EXIT INT TERM
+
+                  PHASE="$(kubectl get cluster.postgresql.cnpg.io "${CLUSTER_NAME}" -n "${NAMESPACE}" -o jsonpath='{.status.phase}')"
+                  READY="$(kubectl get cluster.postgresql.cnpg.io "${CLUSTER_NAME}" -n "${NAMESPACE}" -o jsonpath='{.status.readyInstances}')"
+                  READY="${READY:-0}"
+
+                  LATEST_BACKUP="$(kubectl -n "${NAMESPACE}" get backups.postgresql.cnpg.io -l "cnpg.io/cluster=${CLUSTER_NAME}" --sort-by=.metadata.creationTimestamp --no-headers -o custom-columns=PHASE:.status.phase,STOPPED_AT:.status.stoppedAt | tail -n 1)"
+                  if [ -n "${LATEST_BACKUP}" ]; then
+                    set -- ${LATEST_BACKUP}
+                    BACKUP_PHASE="${1:-none}"
+                    BACKUP_STOPPED_AT="${2:-}"
+                    [ "${BACKUP_PHASE}" = "<none>" ] && BACKUP_PHASE="none"
+                    [ "${BACKUP_STOPPED_AT}" = "<none>" ] && BACKUP_STOPPED_AT=""
+                  else
+                    BACKUP_PHASE="none"
+                    BACKUP_STOPPED_AT=""
+                  fi
+
+                  if [ "${PHASE}" != "Cluster in healthy state" ] || [ "${READY}" -lt 1 ] || [ "${BACKUP_PHASE}" != "completed" ]; then
+                    echo "DR pre-check failed: phase='${PHASE}', ready='${READY}', backup_phase='${BACKUP_PHASE}'" >&2
+                    exit 1
+                  fi
+
+                  # Reap any orphan restore cluster from a prior hard-killed run
+                  cleanup
+
+                  START_EPOCH="$(date +%s)"
+                  cat <<'EOF' | kubectl -n "${NAMESPACE}" create -f - >/dev/null
+                  apiVersion: postgresql.cnpg.io/v1
+                  kind: Cluster
+                  metadata:
+                    name: pg-restore-gameday
+                    namespace: default
+                    labels:
+                      app.kubernetes.io/name: pg-restore-gameday
+                      app.kubernetes.io/part-of: homelab-databases
+                  spec:
+                    instances: 1
+                    imageName: ghcr.io/cloudnative-pg/postgresql:16.8
+                    storage:
+                      size: 1Gi
+                      storageClass: local-path
+                    resources:
+                      requests:
+                        cpu: 50m
+                        memory: 128Mi
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+                    monitoring:
+                      enablePodMonitor: false
+                    bootstrap:
+                      recovery:
+                        source: pg-shared
+                    externalClusters:
+                      - name: pg-shared
+                        barmanObjectStore:
+                          serverName: pg-shared
+                          destinationPath: "s3://homelab-example/cnpg-pg-shared/"
+                          endpointURL: "https://00000000000000000000000000000000.r2.cloudflarestorage.com"
+                          s3Credentials:
+                            accessKeyId:
+                              name: cnpg-r2-creds
+                              key: ACCESS_KEY_ID
+                            secretAccessKey:
+                              name: cnpg-r2-creds
+                              key: ACCESS_SECRET_KEY
+                  EOF
+
+                  RESTORE_READY="0"
+                  for i in $(seq 1 96); do
+                    R_PHASE="$(kubectl -n "${NAMESPACE}" get cluster.postgresql.cnpg.io "${RESTORE_NAME}" -o jsonpath='{.status.phase}' 2>/dev/null || echo "")"
+                    R_READY="$(kubectl -n "${NAMESPACE}" get cluster.postgresql.cnpg.io "${RESTORE_NAME}" -o jsonpath='{.status.readyInstances}' 2>/dev/null || echo "0")"
+                    if [ "${R_PHASE}" = "Cluster in healthy state" ] && [ "${R_READY:-0}" -ge 1 ]; then
+                      RESTORE_READY="1"
+                      break
+                    fi
+                    sleep 5
+                  done
+
+                  if [ "${RESTORE_READY}" != "1" ]; then
+                    echo "DR restore failed: ${RESTORE_NAME} did not reach healthy state within 480s (last phase='${R_PHASE}')" >&2
+                    exit 1
+                  fi
+
+                  DB_COUNT="$(kubectl -n "${NAMESPACE}" exec "${RESTORE_NAME}-1" -c postgres -- psql -U postgres -tAc "SELECT count(*) FROM pg_database WHERE datname IN ('gitea','finance_db','ocnoted_db','ocnoted_erp_db','sparkyfitness_db');")"
+                  DB_COUNT="$(echo "${DB_COUNT}" | tr -d '[:space:]')"
+                  END_EPOCH="$(date +%s)"
+                  RTO_SECONDS=$((END_EPOCH - START_EPOCH))
+
+                  printf '{"cluster":"%s","restore_cluster":"%s","status":"%s","ready_instances":%s,"latest_backup_phase":"%s","latest_backup_stopped_at":"%s","restored_db_count":%s,"expected_db_count":5,"rto_seconds":%s,"checked_at_utc":"%s"}\n' \
+                    "${CLUSTER_NAME}" "${RESTORE_NAME}" "${PHASE}" "${READY}" "${BACKUP_PHASE}" "${BACKUP_STOPPED_AT}" "${DB_COUNT:-0}" "${RTO_SECONDS}" "${CHECKED_AT}"
+
+                  if [ "${DB_COUNT}" != "5" ]; then
+                    echo "DR restore verification failed: expected 5 consolidated databases, got '${DB_COUNT}'" >&2
+                    exit 1
+                  fi

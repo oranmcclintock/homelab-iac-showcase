@@ -1,0 +1,17 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: audiobookshelf
+  namespace: default
+spec:
+  entryPoints:
+    - websecure
+    - web
+  routes:
+    - match: Host(`audiobookshelf.homelab.example.com`)
+      kind: Rule
+      services:
+        - name: audiobookshelf
+          port: 80
+  tls:
+    certResolver: cloudflare

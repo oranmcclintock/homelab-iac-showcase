@@ -1,0 +1,38 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: edge-gateway-p99-gate
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-edge-gateway
+    app.kubernetes.io/component: canary-analysis
+spec:
+  metrics:
+    - name: error-rate
+      interval: 1m
+      count: 3
+      successCondition: result[0] < 0.01
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            (
+              sum(rate(edge_gateway_rejected_total[2m]))
+              /
+              clamp_min(sum(rate(edge_gateway_requests_total[2m])), 1)
+            ) or vector(0)
+    - name: avg-latency-us
+      interval: 1m
+      count: 3
+      successCondition: result[0] < 50000
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          query: |
+            (
+              sum(rate(edge_gateway_latency_micros_sum[2m]))
+              /
+              clamp_min(sum(rate(edge_gateway_requests_total[2m])), 1)
+            ) or vector(0)

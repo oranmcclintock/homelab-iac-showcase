@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: shelfarr
+  namespace: default
+spec:
+  selector:
+    app: shelfarr
+  ports:
+    - protocol: TCP
+      port: 5056
+      targetPort: 80

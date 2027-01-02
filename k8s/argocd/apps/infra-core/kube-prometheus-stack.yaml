@@ -1,0 +1,153 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: '-1'
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 93.6.1
+    helm:
+      releaseName: kube-prometheus-stack
+      valuesObject:
+        grafana:
+          enabled: false
+        nodeExporter:
+          enabled: true
+        prometheus-node-exporter:
+          resources:
+            requests:
+              cpu: 15m
+              memory: 24Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+        kubeStateMetrics:
+          enabled: true
+        kube-state-metrics:
+          resources:
+            requests:
+              cpu: 15m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        defaultRules:
+          create: true
+          rules:
+            etcd: false
+            kubeControllerManager: false
+            kubeSchedulerAlerting: false
+            kubeSchedulerRecording: false
+            kubeProxy: false
+            windows: false
+        prometheusOperator:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+        prometheus:
+          prometheusSpec:
+            replicas: 1
+            retention: 7d
+            retentionSize: 5GB
+            scrapeInterval: 30s
+            probeNamespaceSelector: {}
+            probeSelector:
+              matchLabels:
+                release: kube-prometheus-stack
+            ruleNamespaceSelector: {}
+            ruleSelector:
+              matchLabels:
+                release: kube-prometheus-stack
+            serviceMonitorNamespaceSelector: {}
+            serviceMonitorSelector:
+              matchLabels:
+                release: kube-prometheus-stack
+            podMonitorNamespaceSelector: {}
+            podMonitorSelector: {}
+            resources:
+              requests:
+                cpu: 150m
+                memory: 320Mi
+              limits:
+                cpu: 500m
+                memory: 640Mi
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: local-path
+                  accessModes:
+                  - ReadWriteOnce
+                  resources:
+                    requests:
+                      storage: 10Gi
+        alertmanager:
+          alertmanagerSpec:
+            replicas: 1
+            alertmanagerConfigNamespaceSelector: {}
+            alertmanagerConfigMatcherStrategy:
+              type: None
+            alertmanagerConfigSelector:
+              matchLabels:
+                release: kube-prometheus-stack
+            resources:
+              requests:
+                cpu: 25m
+                memory: 32Mi
+              limits:
+                cpu: 100m
+                memory: 96Mi
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: local-path
+                  accessModes:
+                  - ReadWriteOnce
+                  resources:
+                    requests:
+                      storage: 1Gi
+          config:
+            global:
+              resolve_timeout: 5m
+            route:
+              group_by:
+              - alertname
+              - probe_group
+              group_wait: 30s
+              group_interval: 5m
+              repeat_interval: 4h
+              receiver: 'null'
+              routes:
+              - matchers:
+                - alertname="Watchdog"
+                receiver: 'null'
+            receivers:
+            - name: 'null'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true

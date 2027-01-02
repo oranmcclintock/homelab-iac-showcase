@@ -1,0 +1,168 @@
+---
+- name: Restore homelab data from Restic to K3s PVCs
+  hosts: all
+  become: yes
+  vars_files:
+    - group_vars/all/vault.yml
+
+  tasks:
+    - name: Install bzip2
+      ansible.builtin.apt:
+        name: bzip2
+        state: present
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+
+    - name: Download and install Restic 0.16.4
+      ansible.builtin.shell: |
+        curl -sL https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_amd64.bz2 | bzip2 -d > /usr/local/bin/restic
+        chmod +x /usr/local/bin/restic
+      args:
+        creates: /usr/local/bin/restic
+
+    - name: Check if backup env exists
+      ansible.builtin.stat:
+        path: /opt/scripts/.backup.env
+      register: backup_env
+
+    - name: Fail if backup env is missing
+      ansible.builtin.fail:
+        msg: "/opt/scripts/.backup.env not found!"
+      when: not backup_env.stat.exists
+
+    - name: Get all active K3s deployments
+      ansible.builtin.command: k3s kubectl get deployments -n default -o jsonpath="{.items[*].metadata.name}"
+      register: k3s_deployments
+      changed_when: false
+
+    - name: Scale down all deployments to release PVC locks
+      ansible.builtin.command: k3s kubectl scale deployment {{ item }} -n default --replicas=0
+      loop: "{{ k3s_deployments.stdout.split() }}"
+      when: k3s_deployments.stdout != ""
+
+    - name: Wait for pods to terminate
+      ansible.builtin.shell: |
+        while [ "$(k3s kubectl get pods -n default --field-selector=status.phase=Running | grep -v 'cadvisor' | wc -l)" -gt "1" ]; do
+          sleep 2
+        done
+      args:
+        executable: /bin/bash
+
+    - name: Ensure restore directory exists
+      ansible.builtin.file:
+        path: /tmp/restic_restore
+        state: directory
+        mode: '0755'
+
+    - name: Fetch list of PVCs from Restic snapshot
+      ansible.builtin.shell: |
+        source /opt/scripts/.backup.env
+        export RESTIC_PASSWORD
+        export AWS_ACCESS_KEY_ID
+        export AWS_SECRET_ACCESS_KEY
+        export RESTIC_REPOSITORY="s3:https://00000000000000000000000000000000.r2.cloudflarestorage.com/homelab-example"
+        /usr/local/bin/restic ls {{ snapshot_id | default('latest') }} | grep '/var/lib/rancher/k3s/storage/pvc-' | awk -F'/' '{print $7}' | sort | uniq > /tmp/restic_pvcs.txt
+      args:
+        executable: /bin/bash
+
+    - name: Create Python migration script
+      ansible.builtin.copy:
+        dest: /tmp/migrate_pvcs.py
+        mode: '0700'
+        owner: root
+        group: root
+        content: |
+          #!/usr/bin/env python3
+          import os
+          import subprocess
+          import shutil
+
+          print("Starting PVC migration...")
+          
+          env = os.environ.copy()
+          with open('/opt/scripts/.backup.env', 'r') as f:
+              for line in f:
+                  if '=' in line:
+                      k, v = line.strip().split('=', 1)
+                      env[k] = v.strip('"')
+          env["RESTIC_REPOSITORY"] = "s3:https://00000000000000000000000000000000.r2.cloudflarestorage.com/homelab-example"
+
+          old_pvcs = set()
+          try:
+              with open("/tmp/restic_pvcs.txt", "r") as f:
+                  for line in f:
+                      old_pvcs.add(line.strip())
+          except Exception as e:
+              print(f"Failed to read restic pvcs: {e}")
+              exit(1)
+
+          current_pvcs = os.listdir("/var/lib/rancher/k3s/storage")
+          print(f"Found {len(old_pvcs)} old PVC directories in Restic backup.")
+          print(f"Found {len(current_pvcs)} current PVC directories on the node.")
+
+          for current_pvc in current_pvcs:
+              if not current_pvc.startswith("pvc-"):
+                  continue
+              
+              suffix = current_pvc.split("_", 1)[1] if "_" in current_pvc else ""
+              if not suffix:
+                  continue
+                  
+              matching_old = None
+              for old_pvc in old_pvcs:
+                  if old_pvc.endswith("_" + suffix):
+                      matching_old = old_pvc
+                      break
+                      
+              if matching_old and matching_old != current_pvc:
+                  print(f"Migrating {suffix} from {matching_old} -> {current_pvc}")
+                  
+                  tmp_restore_path = f"/tmp/restic_restore/var/lib/rancher/k3s/storage/{matching_old}"
+                  if not os.path.exists(tmp_restore_path):
+                      print(f"  Restoring {matching_old} from S3...")
+                      try:
+                          subprocess.check_call([
+                              "restic", "restore", "{{ snapshot_id | default('latest') }}",
+                              "--target", "/tmp/restic_restore",
+                              "--include", f"/var/lib/rancher/k3s/storage/{matching_old}"
+                          ], env=env, stdout=subprocess.DEVNULL)
+                      except Exception as e:
+                          print(f"  Failed to restore {matching_old}: {e}")
+                          continue
+                          
+                  src_dir = f"/tmp/restic_restore/var/lib/rancher/k3s/storage/{matching_old}"
+                  dst_dir = f"/var/lib/rancher/k3s/storage/{current_pvc}"
+                  
+                  print(f"  Copying data to {dst_dir}...")
+                  subprocess.check_call(["cp", "-a", f"{src_dir}/.", dst_dir])
+                  print(f"  Cleaning up temporary restore dir {src_dir}...")
+                  shutil.rmtree(src_dir, ignore_errors=True)
+                  print(f"  Success mapping {suffix}!")
+              elif matching_old == current_pvc:
+                  print(f"Skipping {suffix}, already matches UUID: {current_pvc}")
+              else:
+                  print(f"No backup found for {suffix}")
+          
+          print("Migration completed.")
+
+    - name: Execute PVC data migration script
+      ansible.builtin.command: /tmp/migrate_pvcs.py
+      register: migrate_output
+
+    - name: Show migration output
+      ansible.builtin.debug:
+        msg: "{{ migrate_output.stdout_lines }}"
+
+    - name: Scale up all deployments
+      ansible.builtin.command: k3s kubectl scale deployment {{ item }} -n default --replicas=1
+      loop: "{{ k3s_deployments.stdout.split() }}"
+      when: k3s_deployments.stdout != ""
+
+    - name: Cleanup temporary files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      with_items:
+        - /tmp/restic_restore
+        - /tmp/migrate_pvcs.py
+        - /tmp/restic_pvcs.txt

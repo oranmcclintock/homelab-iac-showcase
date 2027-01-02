@@ -1,0 +1,88 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: platformguards.platform.homelab.example.com
+spec:
+  group: platform.homelab.example.com
+  names:
+    categories: []
+    kind: PlatformGuard
+    plural: platformguards
+    shortNames:
+      - pg
+    singular: platformguard
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Target
+          type: string
+          jsonPath: .spec.targetNamespace
+        - name: Healthy
+          type: boolean
+          jsonPath: .status.healthy
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - targetNamespace
+              properties:
+                targetNamespace:
+                  type: string
+                  minLength: 1
+                checkIntervalSecs:
+                  type: integer
+                  format: int64
+                  minimum: 5
+                  default: 60
+                maxRpoSecs:
+                  type: integer
+                  format: int64
+                  minimum: 60
+                  default: 3600
+                requireBackups:
+                  type: boolean
+                  default: false
+            status:
+              type: object
+              properties:
+                healthy:
+                  type: boolean
+                lastCheckedUnix:
+                  type: integer
+                  format: int64
+                message:
+                  type: string
+                observedGeneration:
+                  type: integer
+                  format: int64
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - type
+                      - status
+                      - reason
+                      - message
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string

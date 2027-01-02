@@ -1,0 +1,240 @@
+---
+- name: GitOps Homelab Deployment
+  hosts: homelab
+  become: true
+  gather_facts: false
+  vars:
+    ansible_os_family: "Debian"
+  
+  roles:
+    - tailscale
+    - ufw
+    - k3s
+
+  handlers:
+    - name: Restart k3s
+      ansible.builtin.systemd:
+        name: k3s
+        state: restarted
+      when: ansible_os_family == "Debian"
+
+  tasks:
+    - name: Ensure K3s config.yaml.d directory exists
+      ansible.builtin.file:
+        path: /etc/rancher/k3s/config.yaml.d
+        state: directory
+        mode: '0755'
+      when: ansible_os_family == "Debian"
+
+    - name: Configure K3s kubelet GC, eviction, and reservations
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml.d/10-kubelet-gc.yaml
+        mode: '0644'
+        content: |
+          kubelet-arg:
+            - "eviction-hard=nodefs.available<5%,imagefs.available<10%"
+            - "image-gc-high-threshold=80"
+            - "image-gc-low-threshold=70"
+            - "kube-reserved=memory=512Mi"
+            - "system-reserved=memory=512Mi"
+      notify: Restart k3s
+      when: ansible_os_family == "Debian"
+
+    - name: Enable unattended-upgrades for security patches
+      ansible.builtin.debconf:
+        name: unattended-upgrades
+        question: unattended-upgrades/enable_auto_updates
+        vtype: boolean
+        value: "true"
+      when: ansible_os_family == "Debian"
+
+    - name: Ensure baseline dependencies are installed
+      ansible.builtin.apt:
+        name: 
+          - python3-requests
+          - ufw
+          - fail2ban
+          - unattended-upgrades
+          - bzip2
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian"
+
+    - name: Ensure fail2ban is running and enabled
+      ansible.builtin.systemd:
+        name: fail2ban
+        state: started
+        enabled: yes
+      when: ansible_os_family == "Debian"
+
+    - name: Disable systemd-resolved to free up port 53 for AdGuardHome
+      ansible.builtin.systemd:
+        name: systemd-resolved
+        state: stopped
+        enabled: no
+      failed_when: false
+      when: ansible_os_family == "Debian"
+
+    - name: Remove broken resolv.conf symlink
+      ansible.builtin.file:
+        path: /etc/resolv.conf
+        state: absent
+      when: ansible_os_family == "Debian"
+
+    - name: Create static resolv.conf pointing to external DNS
+      ansible.builtin.copy:
+        dest: /etc/resolv.conf
+        content: |
+          nameserver 1.1.1.1
+          nameserver 8.8.8.8
+        mode: '0644'
+        force: yes
+        follow: false
+        unsafe_writes: true
+      when: ansible_os_family == "Debian"
+
+    - name: Ensure .ssh directory exists
+      ansible.builtin.file:
+        path: "~/.ssh"
+        state: directory
+        mode: '0700'
+
+    - name: Authorize developer public key
+      ansible.builtin.lineinfile:
+        path: "~/.ssh/authorized_keys"
+        line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEKEYPLACEHOLDER homelab-admin"
+        create: yes
+        mode: '0600'
+
+    - name: Get current Tailscale IP address
+      ansible.builtin.command: tailscale ip -4
+      register: tailscale_ip_result
+      changed_when: false
+      failed_when: tailscale_ip_result.rc != 0
+      ignore_errors: true
+
+    - name: Automatically update Cloudflare DNS to point to this node
+      community.general.cloudflare_dns:
+        zone: "{{ cloudflare_zone | default('homelab.example.com') }}"
+        record: "{{ cloudflare_record | default('*.homelab.example.com') }}"
+        type: A
+        value: "{{ tailscale_ip_result.stdout }}"
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        proxied: false
+        state: present
+      when: 
+        - tailscale_ip_result is defined
+        - tailscale_ip_result.rc == 0
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+
+    - name: Ensure stale A records for public media services are absent
+      community.general.cloudflare_dns:
+        zone: "{{ cloudflare_zone | default('homelab.example.com') }}"
+        record: "{{ item }}"
+        type: A
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        state: absent
+      loop:
+        - "jellyfin.homelab.example.com"
+        - "audiobookshelf.homelab.example.com"
+        - "requests.homelab.example.com"
+        - "schemafirst.homelab.example.com"
+        - "sparkyfitness.homelab.example.com"
+      when:
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+      ignore_errors: true
+
+    - name: Ensure retired Cloudflare Tunnel CNAMEs are absent
+      community.general.cloudflare_dns:
+        zone: "{{ cloudflare_zone | default('homelab.example.com') }}"
+        record: "{{ item }}"
+        type: CNAME
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        state: absent
+      loop:
+        - "jellyseerr.homelab.example.com"
+        - "crucible.homelab.example.com"
+      when:
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+      ignore_errors: true
+
+    - name: Ensure public media services point to active Cloudflare Tunnel
+      community.general.cloudflare_dns:
+        zone: "{{ cloudflare_zone | default('homelab.example.com') }}"
+        record: "{{ item }}"
+        type: CNAME
+        value: "00000000-0000-0000-0000-000000000000.cfargotunnel.com"
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        proxied: true
+        state: present
+      loop:
+        - "jellyfin.homelab.example.com"
+        - "audiobookshelf.homelab.example.com"
+        - "requests.homelab.example.com"
+        - "sparkyfitness.homelab.example.com"
+      when:
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+      tags:
+        - cloudflare-dns
+
+    - name: Ensure schemafirst.homelab.example.com points to GitHub Pages
+      community.general.cloudflare_dns:
+        zone: "{{ cloudflare_zone | default('homelab.example.com') }}"
+        record: "schemafirst.homelab.example.com"
+        type: CNAME
+        value: "oranmcclintock.github.io"
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        proxied: false
+        state: present
+      when:
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+      tags:
+        - cloudflare-dns
+
+    - name: Ensure crucible.homelab.example.com has a proxied A record for Cloudflare Redirect Rule
+      community.general.cloudflare_dns:
+        zone: "{{ cloudflare_zone | default('homelab.example.com') }}"
+        record: "crucible.homelab.example.com"
+        type: A
+        value: "192.0.2.1"
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        proxied: true
+        solo: true
+        state: present
+      when:
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+      tags:
+        - cloudflare-dns
+
+    - name: Ensure oranmcclintock.com and www point to active Cloudflare Tunnel
+      community.general.cloudflare_dns:
+        zone: "oranmcclintock.com"
+        record: "{{ item }}"
+        type: CNAME
+        value: "00000000-0000-0000-0000-000000000000.cfargotunnel.com"
+        api_token: "{{ cloudflare_api_token | default('') }}"
+        proxied: true
+        solo: true
+        state: present
+      loop:
+        - "oranmcclintock.com"
+        - "www.oranmcclintock.com"
+      when:
+        - oranmcclintock_dns_enabled | default(false) | bool
+        - cloudflare_api_token is defined
+        - cloudflare_api_token != ''
+        - cloudflare_api_token != 'CHANGEME_CLOUDFLARE_API_TOKEN'
+      tags:
+        - cloudflare-dns

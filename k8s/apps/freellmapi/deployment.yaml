@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: freellmapi
+  namespace: default
+  labels:
+    app: freellmapi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: freellmapi
+  template:
+    metadata:
+      labels:
+        app: freellmapi
+    spec:
+      containers:
+        - name: freellmapi
+          image: ghcr.io/tashfeenahmed/freellmapi:v0.16.38
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3001
+              name: http
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "3001"
+            - name: TRUST_PROXY
+              value: "1"
+            - name: ALLOWED_HOSTS
+              value: "freellmapi.homelab.example.com,freellmapi,freellmapi.default.svc.cluster.local,localhost,127.0.0.1"
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: FREELLMAPI_ENCRYPTION_KEY
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /api/ping
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /api/ping
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/ping
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          volumeMounts:
+            - name: freellmapi-data
+              mountPath: /app/server/data
+      volumes:
+        - name: freellmapi-data
+          persistentVolumeClaim:
+            claimName: freellmapi-data

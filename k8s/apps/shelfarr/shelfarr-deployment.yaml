@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shelfarr
+  namespace: default
+  labels:
+    app: shelfarr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shelfarr
+  template:
+    metadata:
+      labels:
+        app: shelfarr
+    spec:
+      containers:
+        - name: shelfarr
+          image: ghcr.io/pedro-revez-silva/shelfarr:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+          ports:
+            - containerPort: 80
+              name: http
+          volumeMounts:
+            - name: shelfarr-data
+              mountPath: /rails/storage
+            - name: media-data
+              mountPath: /audiobooks
+              subPath: audiobooks
+            - name: media-data
+              mountPath: /downloads
+              subPath: torrents
+            - name: media-data
+              mountPath: /ebooks
+              subPath: ebooks
+        - name: shelfarr-worker
+          image: ghcr.io/pedro-revez-silva/shelfarr:latest
+          imagePullPolicy: IfNotPresent
+          args: ["bundle", "exec", "rake", "solid_queue:start"]
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+          volumeMounts:
+            - name: shelfarr-data
+              mountPath: /rails/storage
+            - name: media-data
+              mountPath: /audiobooks
+              subPath: audiobooks
+            - name: media-data
+              mountPath: /downloads
+              subPath: torrents
+            - name: media-data
+              mountPath: /ebooks
+              subPath: ebooks
+      volumes:
+        - name: shelfarr-data
+          persistentVolumeClaim:
+            claimName: shelfarr-data
+        - name: media-data
+          persistentVolumeClaim:
+            claimName: media-data

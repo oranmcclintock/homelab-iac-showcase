@@ -1,0 +1,18 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: glances-ingress
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`glances.homelab.example.com`)
+    services:
+    - name: glances
+      port: 61208
+    middlewares:
+    - name: authelia-forwardauth
+  tls:
+    certResolver: cloudflare

@@ -1,0 +1,73 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restic-cluster-backup
+  namespace: default
+spec:
+  schedule: "30 3 * * *"  # Run at 3:30 AM every day
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: "true"  # Ensure it runs on the node with the storage
+          containers:
+          - name: restic
+            image: restic/restic:0.18.0
+            imagePullPolicy: IfNotPresent
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                cpu: 500m
+                memory: 512Mi
+            command: ["/bin/sh", "-c"]
+            args:
+              - |
+                echo "Starting Restic Backup to Cloudflare R2..."
+                restic init || true
+                restic backup /host-storage \
+                  --exclude='*media-data*' \
+                  --exclude='*immich-machine-learning*' \
+                  --exclude='*prometheus*' \
+                  --exclude='*victorialogs*' \
+                  --exclude='*-db-*' \
+                  --exclude='*-database-*' \
+                  --exclude='*pg-shared*'
+                restic forget --group-by paths --keep-daily 7 --prune
+                echo "Backup Complete."
+            env:
+            - name: RESTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: RESTIC_PASSWORD
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: RESTIC_AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: RESTIC_AWS_SECRET_ACCESS_KEY
+            - name: RESTIC_REPOSITORY
+              valueFrom:
+                secretKeyRef:
+                  name: homelab-secrets
+                  key: RESTIC_S3_REPO
+            volumeMounts:
+            - name: host-storage
+              mountPath: /host-storage
+              readOnly: true
+          restartPolicy: OnFailure
+          volumes:
+          - name: host-storage
+            hostPath:
+              path: /var/lib/rancher/k3s/storage
+              type: Directory

@@ -1,0 +1,11 @@
+apiVersion: platform.homelab.example.com/v1alpha1
+kind: PlatformGuard
+metadata:
+  name: platform-rust-guard
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-platform-operator
+spec:
+  targetNamespace: platform-rust
+  checkIntervalSecs: 60
+  maxRpoSecs: 3600

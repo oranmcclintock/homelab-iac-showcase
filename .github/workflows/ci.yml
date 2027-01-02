@@ -1,0 +1,169 @@
+name: CI Policy Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.21.2"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+
+      - name: Run gitleaks
+        run: gitleaks detect --source . --verbose --redact
+
+  kubeconform:
+    name: Kubernetes manifest validation (kubeconform)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          KUBECONFORM_VERSION="0.6.7"
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" -o /tmp/kubeconform.tar.gz
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          sudo install -m 0755 /tmp/kubeconform /usr/local/bin/kubeconform
+
+      - name: Validate k8s manifests
+        run: kubeconform -strict -ignore-missing-schemas -summary k8s/ templates/k8s-app-standard/
+
+  trivy:
+    name: IaC misconfiguration scan (trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install trivy
+        run: |
+          set -euo pipefail
+          TRIVY_VERSION="0.77.0"
+          curl -sSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tar.gz
+          tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+          sudo install -m 0755 /tmp/trivy /usr/local/bin/trivy
+
+      - name: Run trivy config scan (enforcing on golden template, platform-rust & namespaces, baseline on legacy)
+        run: |
+          trivy config --severity HIGH,CRITICAL --exit-code 1 templates/k8s-app-standard/
+          trivy config --severity HIGH,CRITICAL --exit-code 1 k8s/apps/rust-edge-gateway/
+          trivy config --severity HIGH,CRITICAL --exit-code 1 k8s/apps/rust-platform-operator/
+          trivy config --severity HIGH,CRITICAL --exit-code 1 k8s/namespaces/
+          trivy config --severity HIGH,CRITICAL --exit-code 0 k8s/
+          trivy config --severity HIGH,CRITICAL --exit-code 0 terraform/
+
+  kyverno:
+    name: Policy audit (kyverno)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install kyverno CLI
+        run: |
+          set -euo pipefail
+          KYVERNO_VERSION="1.13.2"
+          curl -sSL "https://github.com/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/kyverno-cli_v${KYVERNO_VERSION}_linux_x86_64.tar.gz" -o /tmp/kyverno.tar.gz
+          tar -xzf /tmp/kyverno.tar.gz -C /tmp kyverno
+          sudo install -m 0755 /tmp/kyverno /usr/local/bin/kyverno
+
+      - name: Run kyverno policy gate (enforcing on golden template, platform-rust & new/modified PR apps)
+        run: |
+          set -euo pipefail
+          kyverno apply policies/ --resource templates/k8s-app-standard/ --resource k8s/apps/rust-edge-gateway/ --resource k8s/apps/rust-platform-operator/ --audit-warn=false
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            NEW_FILES=$(git diff --diff-filter=AM --name-only "origin/${GITHUB_BASE_REF}...HEAD" -- 'k8s/apps/*.yaml' 'k8s/apps/**/*.yaml' || true)
+            for f in $NEW_FILES; do
+              echo "Enforcing standardized deployment rules on new/modified manifest: $f"
+              kyverno apply policies/ --resource "$f" --audit-warn=false
+            done
+          fi
+          kyverno apply policies/ --resource k8s/
+
+  ansible-lint:
+    name: Ansible lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install ansible-lint and collections
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install ansible-lint
+          if [ -f ansible/requirements.yml ]; then
+            for i in 1 2 3; do
+              if ansible-galaxy collection install --no-cache -r ansible/requirements.yml; then
+                break
+              fi
+              if [ "$i" -eq 3 ]; then
+                echo "::warning::galaxy.ansible.com unavailable after 3 attempts; continuing with offline ansible-lint"
+              else
+                sleep 5
+              fi
+            done
+          fi
+
+      - name: Run ansible-lint (baseline report)
+        run: ansible-lint --offline ansible/ || true
+
+  terraform:
+    name: Terraform format and validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform binary
+        run: |
+          set -euo pipefail
+          TF_VERSION="1.10.5"
+          curl -sSL "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip" -o /tmp/terraform.zip
+          unzip -qo /tmp/terraform.zip -d /tmp
+          sudo install -m 0755 /tmp/terraform /usr/local/bin/terraform
+          terraform version
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Validate Terraform configuration
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && touch ~/.ssh/id_ed25519
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate

@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rust-platform-operator
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-platform-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rust-platform-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rust-platform-operator
+    spec:
+      serviceAccountName: rust-platform-operator
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: operator
+          image: ghcr.io/oranmcclintock/rust-platform-operator:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: RUST_LOG
+              value: info
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 48Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rust-platform-operator
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-platform-operator
+spec:
+  selector:
+    app.kubernetes.io/name: rust-platform-operator
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

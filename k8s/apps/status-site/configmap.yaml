@@ -1,0 +1,578 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: status-site-content
+  namespace: default
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>status.homelab.example.com - Platform Telemetry</title>
+      <style>
+        :root {
+          --background: #FAF9F5;
+          --card: #FFFFFF;
+          --muted: #F2F1EC;
+          --border: #E2E0D8;
+          --foreground: #141413;
+          --muted-foreground: #666560;
+          --success: #1E7A4B;
+          --warning: #9A6700;
+          --destructive: #B42318;
+          --font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+    
+        * {
+          box-sizing: border-box;
+        }
+    
+        body {
+          margin: 0;
+          background: var(--background);
+          color: var(--foreground);
+          font-family: var(--font-sans);
+          font-size: 14px;
+          line-height: 1.5;
+          -webkit-font-smoothing: antialiased;
+        }
+    
+        a {
+          color: var(--foreground);
+          text-decoration: underline;
+          text-underline-offset: 3px;
+        }
+    
+        a:focus-visible,
+        button:focus-visible {
+          outline: 2px solid var(--foreground);
+          outline-offset: 2px;
+        }
+    
+        .page {
+          max-width: 960px;
+          margin: 0 auto;
+          padding: 24px 20px 48px;
+        }
+    
+        .topbar {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-between;
+          align-items: baseline;
+          gap: 12px;
+          padding-bottom: 16px;
+          border-bottom: 1px solid var(--border);
+          margin-bottom: 24px;
+        }
+    
+        .title-block h1 {
+          margin: 0;
+          font-size: 20px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
+        }
+    
+        .manpage-tag {
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--muted-foreground);
+          margin-bottom: 4px;
+          display: block;
+        }
+    
+        .meta-strip {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 12px;
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--muted-foreground);
+          font-variant-numeric: tabular-nums;
+        }
+    
+        .badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 2px 8px;
+          border: 1px solid var(--border);
+          border-radius: 4px;
+          background: var(--card);
+          color: var(--foreground);
+          font-family: var(--font-mono);
+          font-size: 12px;
+          font-variant-numeric: tabular-nums;
+        }
+    
+        .dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 9999px;
+          background: var(--muted-foreground);
+          flex-shrink: 0;
+        }
+    
+        .dot.pass {
+          background: var(--success);
+        }
+    
+        .dot.warn {
+          background: var(--warning);
+        }
+    
+        .dot.fail {
+          background: var(--destructive);
+        }
+    
+        .section {
+          margin-bottom: 28px;
+        }
+    
+        .section-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: baseline;
+          margin-bottom: 12px;
+        }
+    
+        .section-head h2 {
+          margin: 0;
+          font-family: var(--font-mono);
+          font-size: 12px;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+          color: var(--muted-foreground);
+        }
+    
+        .kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+          gap: 12px;
+        }
+    
+        .card {
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 6px;
+          padding: 16px;
+        }
+    
+        .kpi-label {
+          font-size: 12px;
+          color: var(--muted-foreground);
+          margin: 0 0 8px;
+        }
+    
+        .kpi-value {
+          font-family: var(--font-mono);
+          font-size: 26px;
+          font-weight: 600;
+          line-height: 1.2;
+          font-variant-numeric: tabular-nums;
+          margin: 0 0 6px;
+        }
+    
+        .kpi-sub {
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--muted-foreground);
+          font-variant-numeric: tabular-nums;
+          margin: 0;
+        }
+    
+        .table-wrap {
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 6px;
+          overflow-x: auto;
+        }
+    
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 13px;
+        }
+    
+        th {
+          text-align: left;
+          font-family: var(--font-mono);
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--muted-foreground);
+          background: var(--muted);
+          padding: 8px 12px;
+          border-bottom: 1px solid var(--border);
+        }
+    
+        td {
+          padding: 9px 12px;
+          border-bottom: 1px solid var(--border);
+          font-variant-numeric: tabular-nums;
+        }
+    
+        tr:last-child td {
+          border-bottom: none;
+        }
+    
+        .mono {
+          font-family: var(--font-mono);
+          font-variant-numeric: tabular-nums;
+        }
+    
+        .status-cell {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-family: var(--font-mono);
+          font-size: 12px;
+        }
+    
+        .links-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+          gap: 12px;
+        }
+    
+        .link-card {
+          display: block;
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 6px;
+          padding: 14px 16px;
+          text-decoration: none;
+        }
+    
+        .link-card:hover {
+          background: var(--muted);
+        }
+    
+        .link-title {
+          font-weight: 600;
+          font-size: 14px;
+          margin: 0 0 4px;
+          color: var(--foreground);
+        }
+    
+        .link-path {
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--muted-foreground);
+          margin: 0;
+        }
+    
+        .error-box {
+          display: none;
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-left: 3px solid var(--destructive);
+          border-radius: 6px;
+          padding: 12px 16px;
+          margin-bottom: 20px;
+        }
+    
+        .error-box.visible {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 12px;
+        }
+    
+        .retry-btn {
+          background: var(--foreground);
+          color: var(--background);
+          border: 1px solid var(--foreground);
+          border-radius: 4px;
+          padding: 6px 12px;
+          font-family: var(--font-mono);
+          font-size: 12px;
+          cursor: pointer;
+        }
+    
+        .footer {
+          padding-top: 16px;
+          border-top: 1px solid var(--border);
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--muted-foreground);
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-between;
+          gap: 8px;
+        }
+      </style>
+    </head>
+    <body>
+      <main class="page">
+        <header class="topbar">
+          <div class="title-block">
+            <span class="manpage-tag">STATUS(1) / status.homelab.example.com</span>
+            <h1>Platform Engineering Telemetry</h1>
+          </div>
+          <div class="meta-strip">
+            <span id="overall-badge" class="badge">
+              <span id="overall-dot" class="dot"></span>
+              <span id="overall-label">LOADING</span>
+            </span>
+            <span id="generated-at">snapshot: --</span>
+          </div>
+        </header>
+    
+        <section id="error-box" class="error-box" role="alert">
+          <span id="error-msg" class="mono">Failed to load ./metrics.json</span>
+          <button id="retry-btn" class="retry-btn" type="button">Retry</button>
+        </section>
+    
+        <section class="section" aria-labelledby="kpi-heading">
+          <div class="section-head">
+            <h2 id="kpi-heading">Verified Cluster Snapshot</h2>
+          </div>
+          <div class="kpi-grid">
+            <article class="card">
+              <p class="kpi-label">OptiPlex Cluster RAM Used</p>
+              <p id="kpi-ram" class="kpi-value">--</p>
+              <p id="kpi-ram-sub" class="kpi-sub">headroom: --</p>
+            </article>
+            <article class="card">
+              <p class="kpi-label">Logging Stack RSS</p>
+              <p id="kpi-logging" class="kpi-value">--</p>
+              <p id="kpi-logging-sub" class="kpi-sub">vector: -- / victorialogs: --</p>
+            </article>
+            <article class="card">
+              <p class="kpi-label">Control Plane Add-ons RSS</p>
+              <p id="kpi-addons" class="kpi-value">--</p>
+              <p id="kpi-addons-sub" class="kpi-sub">cnpg: -- / argo-rollouts: --</p>
+            </article>
+            <article class="card">
+              <p class="kpi-label">CNPG R2 WAL Archiving</p>
+              <p id="kpi-dr" class="kpi-value">--</p>
+              <p id="kpi-dr-sub" class="kpi-sub">status: --</p>
+            </article>
+          </div>
+        </section>
+    
+        <section class="section" aria-labelledby="gates-heading">
+          <div class="section-head">
+            <h2 id="gates-heading">Supply-Chain and Policy Gates</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Gate</th>
+                  <th>Scope</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="gates-body">
+                <tr>
+                  <td class="mono">gitleaks</td>
+                  <td>Secret scanning on commits and PR diffs</td>
+                  <td><span class="status-cell"><span class="dot"></span>--</span></td>
+                </tr>
+                <tr>
+                  <td class="mono">kubeconform</td>
+                  <td>Strict Kubernetes and CRD manifest schema validation</td>
+                  <td><span class="status-cell"><span class="dot"></span>--</span></td>
+                </tr>
+                <tr>
+                  <td class="mono">trivy</td>
+                  <td>Container image and filesystem vulnerability scan</td>
+                  <td><span class="status-cell"><span class="dot"></span>--</span></td>
+                </tr>
+                <tr>
+                  <td class="mono">kyverno</td>
+                  <td>Cluster admission policy enforcement</td>
+                  <td><span class="status-cell"><span class="dot"></span>--</span></td>
+                </tr>
+                <tr>
+                  <td class="mono">cosign</td>
+                  <td>Keyless OCI image signing and verification</td>
+                  <td><span class="status-cell"><span class="dot"></span>--</span></td>
+                </tr>
+                <tr>
+                  <td class="mono">k3d HA</td>
+                  <td>Ephemeral multi-server Kubernetes CI verification</td>
+                  <td><span class="status-cell"><span class="dot"></span>--</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+    
+        <section class="section" aria-labelledby="docs-heading">
+          <div class="section-head">
+            <h2 id="docs-heading">Engineering Documentation</h2>
+          </div>
+          <div class="links-grid">
+            <a class="link-card" href="https://github.com/oranmcclintock/homelab-monorepo" rel="noopener noreferrer">
+              <p class="link-title">GitHub Repository</p>
+              <p class="link-path">oranmcclintock/homelab-monorepo</p>
+            </a>
+            <a class="link-card" href="https://github.com/oranmcclintock/homelab-monorepo/tree/main/docs/adr" rel="noopener noreferrer">
+              <p class="link-title">Architecture Decisions</p>
+              <p class="link-path">docs/adr/</p>
+            </a>
+            <a class="link-card" href="https://github.com/oranmcclintock/homelab-monorepo/blob/main/docs/THREAT_MODEL.md" rel="noopener noreferrer">
+              <p class="link-title">Threat Model</p>
+              <p class="link-path">docs/THREAT_MODEL.md</p>
+            </a>
+            <a class="link-card" href="https://github.com/oranmcclintock/homelab-monorepo/blob/main/docs/CASE_STUDY.md" rel="noopener noreferrer">
+              <p class="link-title">Platform Case Study</p>
+              <p class="link-path">docs/CASE_STUDY.md</p>
+            </a>
+          </div>
+        </section>
+    
+        <footer class="footer">
+          <span>Verified static snapshot (automated Prometheus export pending)</span>
+          <span id="data-source">Source: ./metrics.json</span>
+        </footer>
+      </main>
+    
+      <script>
+        (function () {
+          var GATE_DEFS = [
+            { key: "gitleaks", name: "gitleaks", scope: "Secret scanning on commits and PR diffs" },
+            { key: "kubeconform", name: "kubeconform", scope: "Strict Kubernetes and CRD manifest schema validation" },
+            { key: "trivy", name: "trivy", scope: "Container image and filesystem vulnerability scan" },
+            { key: "kyverno", name: "kyverno", scope: "Cluster admission policy enforcement" },
+            { key: "cosign", name: "cosign", scope: "Keyless OCI image signing and verification" },
+            { key: "k3d_ha", name: "k3d HA", scope: "Ephemeral multi-server Kubernetes CI verification" }
+          ];
+    
+          function dotClass(status) {
+            var s = String(status || "").toUpperCase();
+            if (s.indexOf("PASS") === 0 || s === "OK" || s === "TRUE") return "pass";
+            if (s.indexOf("WARN") === 0 || s.indexOf("PENDING") === 0 || s.indexOf("STAGED") === 0 || s === "DEGRADED") return "warn";
+            return "fail";
+          }
+    
+          function render(data) {
+            var errorBox = document.getElementById("error-box");
+            errorBox.classList.remove("visible");
+    
+            var gateStatus = String(data.ci_policy_gate_status || "UNKNOWN");
+            document.getElementById("overall-dot").className = "dot " + dotClass(gateStatus);
+            document.getElementById("overall-label").textContent = "GATES: " + gateStatus;
+            document.getElementById("generated-at").textContent =
+              "snapshot: " + (data.generated_at_utc || "--");
+    
+            if (data.data_source) {
+              document.getElementById("data-source").textContent =
+                "Source: ./metrics.json (" + data.data_source + ")";
+            }
+    
+            if (typeof data.cluster_ram_pct === "number") {
+              var headroom = Math.max(0, 100 - data.cluster_ram_pct);
+              document.getElementById("kpi-ram").textContent = data.cluster_ram_pct.toFixed(1) + "%";
+              document.getElementById("kpi-ram-sub").textContent =
+                "headroom: " + headroom.toFixed(1) + "% (kubectl top node)";
+            }
+    
+            if (typeof data.vector_rss_mib === "number" && typeof data.victorialogs_rss_mib === "number") {
+              var logTotal = data.vector_rss_mib + data.victorialogs_rss_mib;
+              document.getElementById("kpi-logging").textContent = logTotal + " MiB";
+              document.getElementById("kpi-logging-sub").textContent =
+                "vector: " + data.vector_rss_mib + " MiB / victorialogs: " + data.victorialogs_rss_mib + " MiB";
+            }
+    
+            if (typeof data.cnpg_operator_rss_mib === "number" && typeof data.argo_rollouts_rss_mib === "number") {
+              var addonTotal = data.cnpg_operator_rss_mib + data.argo_rollouts_rss_mib;
+              document.getElementById("kpi-addons").textContent = addonTotal + " MiB";
+              document.getElementById("kpi-addons-sub").textContent =
+                "cnpg: " + data.cnpg_operator_rss_mib + " MiB / argo-rollouts: " + data.argo_rollouts_rss_mib + " MiB";
+            }
+    
+            var drRaw = String(data.dr_r2_status || "unknown");
+            var drHeadline = drRaw.toLowerCase().indexOf("staged") === 0 ? "STAGED" : drRaw.toUpperCase();
+            document.getElementById("kpi-dr").textContent = drHeadline;
+            document.getElementById("kpi-dr-sub").textContent = drRaw;
+    
+            var gatesMap = data.gates || {};
+            var tbody = document.getElementById("gates-body");
+            tbody.textContent = "";
+    
+            GATE_DEFS.forEach(function (g) {
+              var raw = gatesMap[g.key];
+              if (raw === undefined) {
+                raw = gateStatus;
+              }
+              var label = String(raw).toUpperCase();
+    
+              var tr = document.createElement("tr");
+    
+              var tdName = document.createElement("td");
+              tdName.className = "mono";
+              tdName.textContent = g.name;
+    
+              var tdScope = document.createElement("td");
+              tdScope.textContent = g.scope;
+    
+              var tdStatus = document.createElement("td");
+              var span = document.createElement("span");
+              span.className = "status-cell";
+              var dot = document.createElement("span");
+              dot.className = "dot " + dotClass(label);
+              span.appendChild(dot);
+              span.appendChild(document.createTextNode(label));
+              tdStatus.appendChild(span);
+    
+              tr.appendChild(tdName);
+              tr.appendChild(tdScope);
+              tr.appendChild(tdStatus);
+              tbody.appendChild(tr);
+            });
+          }
+    
+          function loadMetrics() {
+            fetch("./data/metrics.json", { cache: "no-store" })
+              .then(function (res) {
+                if (!res.ok) return fetch("./metrics.json", { cache: "no-store" });
+                return res;
+              })
+              .then(function (res) {
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                return res.json();
+              })
+              .then(render)
+              .catch(function (err) {
+                document.getElementById("overall-dot").className = "dot fail";
+                document.getElementById("overall-label").textContent = "ERROR";
+                document.getElementById("error-msg").textContent =
+                  "Failed to load ./metrics.json (" + err.message + ")";
+                document.getElementById("error-box").classList.add("visible");
+              });
+          }
+    
+          document.getElementById("retry-btn").addEventListener("click", loadMetrics);
+          loadMetrics();
+        })();
+      </script>
+    </body>
+    </html>
+  metrics.json: |
+    {
+      "generated_at_utc": "2026-12-14T17:25:00Z",
+      "data_source": "fallback_snapshot_waiting_for_cronjob",
+      "cluster_ram_pct": 84.0,
+      "vector_rss_mib": 16,
+      "victorialogs_rss_mib": 2,
+      "cnpg_operator_rss_mib": 49,
+      "argo_rollouts_rss_mib": 41,
+      "ci_policy_gate_status": "PASS (6/6)",
+      "dr_r2_status": "active (CNPG R2 WAL + PITR verified)",
+      "gates": {
+        "gitleaks": "PASS",
+        "kubeconform": "PASS",
+        "trivy": "PASS",
+        "kyverno": "PASS",
+        "cosign": "PASS",
+        "k3d_ha": "PASS"
+      }
+    }

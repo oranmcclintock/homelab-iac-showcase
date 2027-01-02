@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich-server
+  namespace: default
+spec:
+  ports:
+  - name: port-2283
+    port: 3001
+    targetPort: 3001
+  selector:
+    app: immich-server

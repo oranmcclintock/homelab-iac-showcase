@@ -1,0 +1,84 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: rust-edge-gateway-canary
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-edge-gateway
+    app.kubernetes.io/component: edge-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rust-edge-gateway
+  strategy:
+    canary:
+      steps:
+        - setWeight: 20
+        - pause:
+            duration: 1m
+        - analysis:
+            templates:
+              - templateName: edge-gateway-p99-gate
+        - setWeight: 50
+        - pause:
+            duration: 1m
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rust-edge-gateway
+        app.kubernetes.io/component: edge-gateway
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rust-edge-gateway
+      containers:
+        - name: rust-edge-gateway
+          image: ghcr.io/oranmcclintock/rust-edge-gateway:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3

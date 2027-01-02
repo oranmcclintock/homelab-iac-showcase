@@ -1,0 +1,361 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oranmcclintock-site
+  namespace: default
+  labels:
+    app: oranmcclintock
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        server_name www.oranmcclintock.com;
+        server_tokens off;
+        return 301 https://oranmcclintock.com$request_uri;
+    }
+
+    server {
+        listen 8080 default_server;
+        server_name oranmcclintock.com _;
+        server_tokens off;
+
+        root /usr/share/nginx/html;
+        index index.html;
+
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+        location = /healthz {
+            access_log off;
+            return 200 "ok\n";
+            add_header Content-Type text/plain;
+        }
+
+        location / {
+            try_files $uri $uri/ =404;
+        }
+    }
+
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="color-scheme" content="light dark">
+      <title>Oran McClintock</title>
+      <meta name="description" content="Degree Apprentice at CME Group and open-source builder. Linux, distributed infrastructure, and systems tooling in Rust and Python.">
+      <link rel="canonical" href="https://oranmcclintock.com/">
+      <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cstyle%3Erect%7Bfill:%2318181b%7Dtext%7Bfill:%23f4f4f5%7D@media(prefers-color-scheme:light)%7Brect%7Bfill:%23f4f4f5%7Dtext%7Bfill:%2318181b%7D%7D%3C/style%3E%3Crect width='64' height='64' rx='10'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='ui-monospace,monospace' font-size='26' font-weight='600'%3EOM%3C/text%3E%3C/svg%3E">
+      <meta property="og:title" content="Oran McClintock">
+      <meta property="og:description" content="Degree Apprentice at CME Group and open-source builder. Linux, distributed infrastructure, and systems tooling in Rust and Python.">
+      <meta property="og:url" content="https://oranmcclintock.com/">
+      <meta property="og:type" content="website">
+      <meta name="twitter:card" content="summary">
+      <meta name="twitter:title" content="Oran McClintock">
+      <meta name="twitter:description" content="Degree Apprentice at CME Group and open-source builder. Linux, distributed infrastructure, and systems tooling in Rust and Python.">
+      <style>
+        :root {
+          --bg: oklch(0.145 0.008 260);
+          --surface-hover: oklch(0.185 0.010 260);
+          --border: oklch(0.255 0.010 260);
+          --text-primary: oklch(0.940 0.006 260);
+          --text-secondary: oklch(0.730 0.010 260);
+          --text-muted: oklch(0.550 0.012 260);
+          --accent: oklch(0.720 0.090 235);
+          --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        @media (prefers-color-scheme: light) {
+          :root {
+            --bg: oklch(0.985 0.004 260);
+            --surface-hover: oklch(0.955 0.006 260);
+            --border: oklch(0.890 0.008 260);
+            --text-primary: oklch(0.180 0.010 260);
+            --text-secondary: oklch(0.410 0.012 260);
+            --text-muted: oklch(0.560 0.012 260);
+            --accent: oklch(0.480 0.110 240);
+          }
+        }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+          background: var(--bg);
+          color: var(--text-primary);
+          font-family: var(--font-sans);
+          font-size: 16px;
+          line-height: 1.6;
+          min-height: 100dvh;
+          display: flex;
+          justify-content: center;
+          padding: clamp(3rem, 9vh, 5.5rem) 1.25rem 3.5rem;
+          -webkit-font-smoothing: antialiased;
+        }
+        main {
+          width: 100%;
+          max-width: 40rem;
+        }
+        header {
+          margin-bottom: 2.5rem;
+        }
+        h1 {
+          font-size: 1.5rem;
+          font-weight: 600;
+          letter-spacing: -0.025em;
+          line-height: 1.25;
+          margin-bottom: 0.35rem;
+        }
+        .role {
+          font-family: var(--font-mono);
+          font-size: 0.85rem;
+          color: var(--text-muted);
+          margin-bottom: 1.15rem;
+        }
+        .bio {
+          color: var(--text-secondary);
+          font-size: 0.975rem;
+        }
+        h2 {
+          font-family: var(--font-mono);
+          font-size: 0.75rem;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: var(--text-muted);
+          margin-bottom: 0.75rem;
+        }
+        ul.repo-list {
+          list-style: none;
+          border-top: 1px solid var(--border);
+          margin-bottom: 2.5rem;
+        }
+        ul.repo-list li {
+          border-bottom: 1px solid var(--border);
+        }
+        a.repo-row {
+          display: block;
+          text-decoration: none;
+          color: inherit;
+          margin: 0 -0.75rem;
+          padding: 0.875rem 0.75rem;
+          border-radius: 6px;
+          transition: background-color 150ms ease;
+        }
+        a.repo-row:hover {
+          background-color: var(--surface-hover);
+        }
+        a:focus-visible {
+          outline: 2px solid var(--accent);
+          outline-offset: 2px;
+        }
+        .repo-top {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: baseline;
+          justify-content: space-between;
+          gap: 0.5rem 1rem;
+        }
+        .repo-name {
+          font-family: var(--font-mono);
+          font-size: 0.925rem;
+          font-weight: 600;
+          color: var(--text-primary);
+        }
+        .repo-meta {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.65rem;
+          font-family: var(--font-mono);
+          font-size: 0.775rem;
+          color: var(--text-muted);
+          font-variant-numeric: tabular-nums;
+        }
+        .lang-wrap {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.35rem;
+        }
+        .lang-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          flex-shrink: 0;
+        }
+        .repo-arrow {
+          display: inline-block;
+          color: var(--text-muted);
+          transition: transform 150ms ease, color 150ms ease;
+        }
+        a.repo-row:hover .repo-arrow,
+        a.repo-row:focus-visible .repo-arrow {
+          color: var(--accent);
+          transform: translate(2px, -2px);
+        }
+        .repo-desc {
+          margin-top: 0.3rem;
+          font-size: 0.875rem;
+          color: var(--text-secondary);
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+        footer {
+          border-top: 1px solid var(--border);
+          padding-top: 1.25rem;
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.75rem 1.25rem;
+          font-family: var(--font-mono);
+          font-size: 0.825rem;
+          color: var(--text-muted);
+        }
+        .footer-links {
+          display: flex;
+          gap: 1.25rem;
+        }
+        footer a {
+          color: var(--text-secondary);
+          text-decoration: none;
+          border-radius: 3px;
+        }
+        footer a:hover {
+          color: var(--accent);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          a.repo-row, .repo-arrow { transition: none; }
+          a.repo-row:hover .repo-arrow,
+          a.repo-row:focus-visible .repo-arrow { transform: none; }
+        }
+      </style>
+    </head>
+    <body>
+      <main>
+        <header>
+          <h1>Oran McClintock</h1>
+          <p class="role">Degree Apprentice at CME Group | Open-Source Builder</p>
+          <p class="bio">Linux, distributed infrastructure, and systems tooling in Rust and Python. Focused on minimal dependencies, strict isolation, and automated verification on every release.</p>
+        </header>
+
+        <section aria-labelledby="projects-heading">
+          <h2 id="projects-heading">Projects</h2>
+          <ul id="repo-list" class="repo-list">
+            <li>
+              <a class="repo-row" href="https://github.com/oranmcclintock/schemafirst">
+                <div class="repo-top">
+                  <span class="repo-name">schemafirst</span>
+                  <span class="repo-meta">
+                    <span class="lang-wrap"><span class="lang-dot" style="background:#3572A5"></span>Python</span>
+                    <span class="repo-arrow" aria-hidden="true">&#8599;</span>
+                  </span>
+                </div>
+                <p class="repo-desc">Read-only offline PostgreSQL/SQLite pre-migration auditor.</p>
+              </a>
+            </li>
+            <li>
+              <a class="repo-row" href="https://github.com/oranmcclintock/quotanap">
+                <div class="repo-top">
+                  <span class="repo-name">quotanap</span>
+                  <span class="repo-meta">
+                    <span class="lang-wrap"><span class="lang-dot" style="background:#dea584"></span>Rust</span>
+                    <span class="repo-arrow" aria-hidden="true">&#8599;</span>
+                  </span>
+                </div>
+                <p class="repo-desc">Single-binary CLI/TUI quota supervisor for Antigravity (agy).</p>
+              </a>
+            </li>
+            <li>
+              <a class="repo-row" href="https://github.com/oranmcclintock/homelab-iac-showcase">
+                <div class="repo-top">
+                  <span class="repo-name">homelab-iac-showcase</span>
+                  <span class="repo-meta">
+                    <span class="lang-wrap"><span class="lang-dot" style="background:#dea584"></span>Rust</span>
+                    <span class="repo-arrow" aria-hidden="true">&#8599;</span>
+                  </span>
+                </div>
+                <p class="repo-desc">Declarative Kubernetes GitOps homelab monorepo.</p>
+              </a>
+            </li>
+            <li>
+              <a class="repo-row" href="https://github.com/oranmcclintock/fleet">
+                <div class="repo-top">
+                  <span class="repo-name">fleet</span>
+                  <span class="repo-meta">
+                    <span class="lang-wrap"><span class="lang-dot" style="background:#3572A5"></span>Python</span>
+                    <span class="repo-arrow" aria-hidden="true">&#8599;</span>
+                  </span>
+                </div>
+                <p class="repo-desc">Deterministic multi-agent engineering harness and workflow automation.</p>
+              </a>
+            </li>
+          </ul>
+        </section>
+
+        <footer>
+          <div class="footer-links">
+            <a href="https://github.com/oranmcclintock" rel="me">GitHub</a>
+            <a href="https://linkedin.com/in/oranmcclintock" rel="me">LinkedIn</a>
+          </div>
+          <span>Belfast</span>
+        </footer>
+      </main>
+      <script>
+      (function(){
+        const KEY='gh_repos_v2',TTL=3600000;
+        const PIN=['schemafirst','quotanap','homelab-iac-showcase','fleet'];
+        const COLORS={Python:'#3572A5',Rust:'#dea584',HCL:'#844FBA',Shell:'#89e051',TypeScript:'#3178c6',JavaScript:'#f1e05a',Go:'#00ADD8',HTML:'#e34c26',CSS:'#563d7c',Dockerfile:'#384d54',Makefile:'#427819'};
+        const el=(t,c,txt)=>{const n=document.createElement(t);if(c)n.className=c;if(txt!==undefined)n.textContent=txt;return n;};
+        const render=repos=>{
+          const ul=document.getElementById('repo-list');
+          if(!ul||!Array.isArray(repos)||!repos.length)return;
+          const frag=document.createDocumentFragment();
+          for(const r of repos){
+            const li=el('li'),a=el('a','repo-row');
+            a.href=r.html_url;
+            const top=el('div','repo-top'),meta=el('span','repo-meta');
+            top.append(el('span','repo-name',r.name));
+            if(r.language){
+              const lw=el('span','lang-wrap'),dot=el('span','lang-dot');
+              dot.style.background=COLORS[r.language]||'var(--text-muted)';
+              lw.append(dot,document.createTextNode(r.language));
+              meta.append(lw);
+            }
+            if(r.stargazers_count>0)meta.append(el('span',null,'\u2605 '+r.stargazers_count));
+            const arr=el('span','repo-arrow','\u2197');
+            arr.setAttribute('aria-hidden','true');
+            meta.append(arr);
+            top.append(meta);
+            a.append(top);
+            if(r.description&&r.description.trim())a.append(el('p','repo-desc',r.description.trim()));
+            li.append(a);
+            frag.append(li);
+          }
+          ul.replaceChildren(frag);
+        };
+        let fresh=false;
+        try{
+          const c=JSON.parse(localStorage.getItem(KEY)||'null');
+          if(c&&Array.isArray(c.repos)){render(c.repos);fresh=Date.now()-c.ts<TTL;}
+        }catch(_){}
+        if(fresh)return;
+        const ac=new AbortController(),t=setTimeout(()=>ac.abort(),4000);
+        fetch('https://api.github.com/users/oranmcclintock/repos?per_page=100&type=owner&sort=pushed',{signal:ac.signal})
+          .then(r=>r.ok?r.json():null)
+          .then(list=>{
+            if(!Array.isArray(list))return;
+            const filtered=list.filter(r=>!r.fork&&!r.archived&&!r.disabled&&r.name!=='oranmcclintock');
+            filtered.sort((a,b)=>{
+              const ia=PIN.indexOf(a.name),ib=PIN.indexOf(b.name);
+              if(ia!==-1||ib!==-1)return(ia===-1?99:ia)-(ib===-1?99:ib);
+              return String(b.pushed_at||'').localeCompare(String(a.pushed_at||''));
+            });
+            const repos=filtered.slice(0,10).map(r=>({name:r.name,html_url:r.html_url,description:r.description,language:r.language,stargazers_count:r.stargazers_count}));
+            if(!repos.length)return;
+            try{localStorage.setItem(KEY,JSON.stringify({ts:Date.now(),repos}));}catch(_){}
+            render(repos);
+          }).catch(()=>{}).finally(()=>clearTimeout(t));
+      })();
+      </script>
+    </body>
+    </html>

@@ -1,0 +1,102 @@
+---
+- name: Install K3s
+  ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
+  args:
+    creates: /usr/local/bin/k3s
+  when: ansible_os_family == "Debian"
+
+- name: Ensure K3s service is started and enabled
+  ansible.builtin.systemd:
+    name: k3s
+    state: started
+    enabled: true
+  when: ansible_os_family == "Debian"
+
+- name: Wait for K3s to be ready
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready nodes --all --timeout=600s
+  changed_when: false
+
+- name: Configure inotify sysctl limits for container watchers
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    state: present
+    reload: true
+  loop:
+    - { name: 'fs.inotify.max_user_watches', value: '524288' }
+    - { name: 'fs.inotify.max_user_instances', value: '1024' }
+
+- name: Create ArgoCD namespace
+  ansible.builtin.command: k3s kubectl create namespace argocd
+  register: ns_result
+  failed_when: "ns_result.rc != 0 and 'AlreadyExists' not in ns_result.stderr"
+  changed_when: "ns_result.rc == 0"
+
+- name: Install ArgoCD
+  ansible.builtin.command: k3s kubectl apply --server-side=true --force-conflicts -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+- name: Copy ArgoCD App of Apps Root
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../k8s/argocd/argocd-root.yaml"
+    dest: /tmp/argocd-root.yaml
+    mode: '0644'
+
+- name: Configure Traefik with Cloudflare Certificate Resolver
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: traefik
+        namespace: kube-system
+      spec:
+        valuesContent: |-
+          ports:
+            web:
+              http:
+                redirections:
+                  entryPoint:
+                    to: websecure
+                    scheme: https
+                    permanent: true
+          certificatesResolvers:
+            cloudflare:
+              acme:
+                email: admin@example.com
+                storage: /data/acme.json
+                dnsChallenge:
+                  provider: cloudflare
+                  resolvers:
+                    - "1.1.1.1:53"
+                    - "8.8.8.8:53"
+          env:
+            - name: CF_DNS_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflare-api-token-secret
+                  key: CF_DNS_API_TOKEN
+    mode: '0644'
+
+- name: Ensure backup directory exists for Sealed Secrets master key
+  ansible.builtin.file:
+    path: /opt/backup
+    state: directory
+    mode: '0700'
+
+- name: Back up Bitnami Sealed Secrets master sealing key for Restic
+  ansible.builtin.shell: |
+    if k3s kubectl -n kube-system get secret -l sealedsecrets.bitnami.com/sealed-secrets-key -o name | grep -q secret/; then
+      k3s kubectl -n kube-system get secret -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml > /opt/backup/sealed-secrets-key.yaml
+      chmod 0600 /opt/backup/sealed-secrets-key.yaml
+    fi
+  no_log: true
+  changed_when: false
+
+- name: Apply ArgoCD App of Apps Root
+  ansible.builtin.command: k3s kubectl apply -f /tmp/argocd-root.yaml
+  ignore_errors: true
+
+- name: Restart ArgoCD Server to apply insecure mode ConfigMap
+  ansible.builtin.command: k3s kubectl rollout restart deployment argocd-server -n argocd
+  ignore_errors: true

@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: it-tools
+  name: it-tools
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: it-tools
+  template:
+    metadata:
+      labels:
+        app: it-tools
+    spec:
+      containers:
+      - env: []
+        image: corentinth/it-tools:2024.10.22-7ca5933
+        imagePullPolicy: IfNotPresent
+        name: it-tools
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 15m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 192Mi

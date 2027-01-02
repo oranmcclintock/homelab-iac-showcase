@@ -1,0 +1,62 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-shared
+  namespace: default
+  labels:
+    app.kubernetes.io/name: pg-shared
+    app.kubernetes.io/part-of: homelab-databases
+spec:
+  # Single instance sized for the OptiPlex node; increase to 2 or 3 when additional nodes join.
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.8
+
+  bootstrap:
+    initdb:
+      database: homelab
+      owner: homelab
+
+  storage:
+    size: 10Gi
+    storageClass: local-path
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+  monitoring:
+    enablePodMonitor: true
+
+  backup:
+    retentionPolicy: "7d"
+    barmanObjectStore:
+      destinationPath: "s3://homelab-example/cnpg-pg-shared/"
+      endpointURL: "https://00000000000000000000000000000000.r2.cloudflarestorage.com"
+      s3Credentials:
+        accessKeyId:
+          name: cnpg-r2-creds
+          key: ACCESS_KEY_ID
+        secretAccessKey:
+          name: cnpg-r2-creds
+          key: ACCESS_SECRET_KEY
+      wal:
+        compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-shared-daily-r2
+  namespace: default
+  labels:
+    app.kubernetes.io/name: pg-shared
+    app.kubernetes.io/part-of: homelab-databases
+spec:
+  schedule: "0 0 4 * * *"
+  backupOwnerReference: self
+  cluster:
+    name: pg-shared
+  method: barmanObjectStore

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ocnoted-erp
+  namespace: default
+  labels:
+    app: ocnoted-erp
+spec:
+  ports:
+  - port: 8001
+    targetPort: 8001
+    name: http
+  selector:
+    app: ocnoted-erp

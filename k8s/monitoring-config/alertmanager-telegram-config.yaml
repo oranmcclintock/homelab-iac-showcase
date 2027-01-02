@@ -1,0 +1,35 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: telegram-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  route:
+    groupBy:
+      - alertname
+      - severity
+    groupWait: 60s
+    groupInterval: 10m
+    repeatInterval: 12h
+    receiver: telegram
+    matchers:
+      - name: severity
+        matchType: =~
+        value: warning|critical
+  receivers:
+    - name: telegram
+      telegramConfigs:
+        - botToken:
+            name: alertmanager-telegram
+            key: bot-token
+          chatID: 0000000000
+          sendResolved: true
+          parseMode: HTML
+          message: |
+            <b>[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}</b> ({{ .CommonLabels.severity }})
+            {{ range .Alerts }}
+            - <b>{{ if .Labels.instance }}{{ .Labels.instance }}{{ else }}{{ .Labels.job }}{{ end }}</b>: {{ .Annotations.summary }}
+              {{ .Annotations.description }}
+            {{ end }}

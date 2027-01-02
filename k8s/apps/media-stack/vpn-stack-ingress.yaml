@@ -1,0 +1,25 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: vpn-stack-ingress
+  namespace: default
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`qbit.homelab.example.com`) || Host(`qbittorrent.homelab.example.com`)
+    services:
+    - name: vpn-stack
+      port: 8090
+    middlewares:
+    - name: authelia-forwardauth
+  - kind: Rule
+    match: Host(`prowlarr.homelab.example.com`)
+    services:
+    - name: vpn-stack
+      port: 9696
+    middlewares:
+    - name: authelia-forwardauth
+  tls:
+    certResolver: cloudflare

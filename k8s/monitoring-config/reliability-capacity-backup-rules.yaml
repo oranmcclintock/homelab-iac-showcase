@@ -1,0 +1,43 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: reliability-capacity-backup-rules
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: homelab-capacity-and-dr
+      rules:
+        - alert: HostMemoryHigh
+          expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Host memory utilization above 90%"
+            description: "Node {{ $labels.instance }} memory utilization has been above 90% for more than 10 minutes."
+        - alert: HostDiskHigh
+          expr: (1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"})) * 100 > 88
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Host root filesystem utilization above 88%"
+            description: "Node {{ $labels.instance }} root filesystem utilization has been above 88% for more than 15 minutes."
+        - alert: ContainerOOMKilled
+          expr: increase(kube_pod_container_status_terminated_reason{reason="OOMKilled"}[15m]) > 0
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Container OOMKilled in {{ $labels.namespace }}/{{ $labels.pod }}"
+            description: "Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} was terminated due to OOMKilled within the last 15 minutes."
+        - alert: DRGameDayJobFailed
+          expr: kube_job_status_failed{job_name=~"dr-gameday-.*"} > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "DR GameDay verification job failed"
+            description: "Job {{ $labels.job_name }} in namespace {{ $labels.namespace }} failed DR backup and cluster health verification."

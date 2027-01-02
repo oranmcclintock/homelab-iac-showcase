@@ -1,0 +1,6 @@
+# Example Ansible Vault variables (encrypt with ansible-vault before use).
+cloudflare_api_token: "<REPLACE_ME>"
+restic_password: "<REPLACE_ME>"
+restic_aws_access_key_id: "<REPLACE_ME>"
+restic_aws_secret_access_key: "<REPLACE_ME>"
+restic_s3_repo: "s3:https://00000000000000000000000000000000.r2.cloudflarestorage.com/homelab-example"

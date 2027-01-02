@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: windmill-extra
+  name: windmill-extra
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: windmill-extra
+  template:
+    metadata:
+      labels:
+        app: windmill-extra
+    spec:
+      containers:
+      - name: windmill-extra
+        image: ghcr.io/windmill-labs/windmill-extra:1.881.1
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: ENABLE_LSP
+          value: "true"
+        - name: ENABLE_MULTIPLAYER
+          value: "false"
+        - name: ENABLE_DEBUGGER
+          value: "true"
+        - name: DEBUGGER_PORT
+          value: "3003"
+        - name: ENABLE_NSJAIL
+          value: "false"
+        - name: REQUIRE_SIGNED_DEBUG_REQUESTS
+          value: "true"
+        - name: WINDMILL_BASE_URL
+          value: "http://windmill-server:8000"
+        - name: DEBUG_ALLOWED_ORIGINS
+          value: "https://windmill.homelab.example.com"
+        ports:
+        - name: gateway
+          containerPort: 3000
+        - name: lsp
+          containerPort: 3001
+        - name: debugger
+          containerPort: 3003
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 1Gi
+        volumeMounts:
+        - name: lsp-cache
+          mountPath: /pyls/.cache
+      volumes:
+      - name: lsp-cache
+        emptyDir: {}

@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: financial-dashboard
+  name: financial-dashboard
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: financial-dashboard
+  template:
+    metadata:
+      labels:
+        app: financial-dashboard
+    spec:
+      containers:
+      - env:
+        - name: TL_ENV
+          value: "live"
+        - name: DB_HOST
+          value: "pg-shared-rw"
+        - name: DB_PORT
+          value: "5432"
+        - name: DB_NAME
+          value: "finance_db"
+        - name: DB_USER
+          value: "homelab"
+        - name: DB_PASS
+          valueFrom:
+            secretKeyRef:
+              key: FINANCIAL_DASHBOARD_DB_PASSWORD
+              name: homelab-secrets
+        - name: TL_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              key: TL_CLIENT_ID
+              name: homelab-secrets
+        - name: TL_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: TL_CLIENT_SECRET
+              name: homelab-secrets
+        - name: TL_REFRESH_SANTANDER
+          valueFrom:
+            secretKeyRef:
+              key: TL_REFRESH_SANTANDER
+              name: homelab-secrets
+        - name: TL_REFRESH_AMEX
+          valueFrom:
+            secretKeyRef:
+              key: TL_REFRESH_AMEX
+              name: homelab-secrets
+        - name: TL_REFRESH_TESCO
+          valueFrom:
+            secretKeyRef:
+              key: TL_REFRESH_TESCO
+              name: homelab-secrets
+        - name: TL_REFRESH_MONZO
+          valueFrom:
+            secretKeyRef:
+              key: TL_REFRESH_MONZO
+              name: homelab-secrets
+        - name: FINANCE_MCP_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: FINANCE_MCP_API_KEY
+              name: homelab-secrets
+        - name: FINANCE_MCP_USER_ID
+          value: "2"
+        - name: AUTH_PROXY_ENABLED
+          value: "true"
+        - name: TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: bot-token
+              name: financial-dashboard-telegram
+        - name: TELEGRAM_CHAT_ID
+          value: "0000000000"
+        image: ghcr.io/oranmcclintock/financial_dashboard:3e646a2
+        imagePullPolicy: IfNotPresent
+        name: financial-dashboard
+        ports:
+        - containerPort: 8000
+      imagePullSecrets:
+      - name: ghcr-pull-secret

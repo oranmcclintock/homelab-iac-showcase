@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: windmill-server
+  name: windmill-server
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: windmill-server
+  template:
+    metadata:
+      labels:
+        app: windmill-server
+    spec:
+      containers:
+      - name: windmill-server
+        image: ghcr.io/windmill-labs/windmill:1.881.1
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: WINDMILL_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: homelab-secrets
+              key: WINDMILL_DB_PASSWORD
+        - name: DATABASE_URL
+          value: "postgres://postgres:$(WINDMILL_DB_PASSWORD)@windmill-db:5432/windmill?sslmode=disable"
+        - name: MODE
+          value: "server"
+        - name: BASE_URL
+          value: "https://windmill.homelab.example.com"
+        ports:
+        - name: http
+          containerPort: 8000
+        - name: smtp
+          containerPort: 2525
+        readinessProbe:
+          httpGet:
+            path: /api/version
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /api/version
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 20
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi

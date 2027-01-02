@@ -1,0 +1,52 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slo-burn-rate-rules
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: slo.recording.rules
+      interval: 30s
+      rules:
+        - record: sli:probe_error_ratio_5m
+          expr: 1 - avg_over_time(probe_success[5m])
+        - record: sli:probe_error_ratio_30m
+          expr: 1 - avg_over_time(probe_success[30m])
+        - record: sli:probe_error_ratio_1h
+          expr: 1 - avg_over_time(probe_success[1h])
+        - record: sli:probe_error_ratio_6h
+          expr: 1 - avg_over_time(probe_success[6h])
+    - name: slo.burn_rate.alerts
+      rules:
+        - alert: SLOFastBurnAvailability
+          expr: |
+            sli:probe_error_ratio_5m > 0.072
+            and
+            sli:probe_error_ratio_1h > 0.072
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Fast SLO burn on {{ $labels.instance }}"
+            description: "Endpoint {{ $labels.instance }} (group {{ $labels.probe_group }}) is burning its 99.5% availability budget at >14.4x over both 5m and 1h windows (current 5m error ratio: {{ $value | printf \"%.4f\" }})."
+        - alert: SLOSlowBurnAvailability
+          expr: |
+            sli:probe_error_ratio_30m > 0.03
+            and
+            sli:probe_error_ratio_6h > 0.03
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Slow SLO burn on {{ $labels.instance }}"
+            description: "Endpoint {{ $labels.instance }} (group {{ $labels.probe_group }}) is burning its 99.5% availability budget at >6x over both 30m and 6h windows (current 30m error ratio: {{ $value | printf \"%.4f\" }})."
+        - alert: SLOHighLatencyAvg
+          expr: avg_over_time(probe_duration_seconds[15m]) > 2.5
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High 15m average probe latency on {{ $labels.instance }}"
+            description: "15m average probe latency for {{ $labels.instance }} (group {{ $labels.probe_group }}) exceeded 2.5s for 10 minutes (current: {{ $value | printf \"%.2f\" }}s)."

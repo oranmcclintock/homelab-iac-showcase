@@ -1,0 +1,43 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-edge-gateway-loadtest
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-edge-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rust-edge-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: load-test
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-loadtest-egress
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-edge-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: load-test
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rust-edge-gateway
+      ports:
+        - protocol: TCP
+          port: 8080

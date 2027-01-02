@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: ocnoted
+  name: ocnoted
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ocnoted
+  template:
+    metadata:
+      annotations:
+        restartedAt: "2026-11-19T18:19:00Z"
+      labels:
+        app: ocnoted
+    spec:
+      containers:
+      - env:
+        - name: DB_HOST
+          value: "pg-shared-rw"
+        - name: DB_PORT
+          value: "5432"
+        - name: DB_NAME
+          value: "ocnoted_db"
+        - name: DB_USER
+          value: "ocnoted_user"
+        - name: DB_PASS
+          valueFrom:
+            secretKeyRef:
+              key: OCNOTED_DB_PASSWORD
+              name: homelab-secrets
+              optional: true
+        - name: ERP_DB_HOST
+          value: "pg-shared-rw"
+        - name: ERP_DB_PORT
+          value: "5432"
+        - name: ERP_DB_NAME
+          value: "ocnoted_erp_db"
+        - name: ERP_DB_USER
+          value: "erp_user"
+        - name: ERP_DB_PASS
+          valueFrom:
+            secretKeyRef:
+              key: OCNOTED_ERP_DB_PASSWORD
+              name: homelab-secrets
+              optional: true
+        - name: GEMINI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: GEMINI_API_KEY
+              name: homelab-secrets
+              optional: true
+        - name: GEMINI_MODEL
+          value: "gemini-3.5-flash-lite"
+        - name: GEMINI_FALLBACK_MODELS
+          value: "gemini-3.1-flash-lite,gemini-flash-lite-latest"
+        - name: INGEST_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: OCNOTED_INGEST_API_KEY
+              name: homelab-secrets
+              optional: true
+        image: ghcr.io/oranmcclintock/ocnoted:124e7da
+        imagePullPolicy: IfNotPresent
+        name: ocnoted
+        ports:
+        - containerPort: 8000
+      imagePullSecrets:
+      - name: ghcr-pull-secret

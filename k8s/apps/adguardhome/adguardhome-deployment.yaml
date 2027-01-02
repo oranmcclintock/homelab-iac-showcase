@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: adguardhome
+  name: adguardhome
+  namespace: default
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: adguardhome
+  template:
+    metadata:
+      labels:
+        app: adguardhome
+    spec:
+      containers:
+      - env: []
+        image: adguard/adguardhome:v1.0.2
+        imagePullPolicy: IfNotPresent
+        name: adguardhome
+        ports:
+        - containerPort: 53
+          name: dns-tcp
+          protocol: TCP
+        - containerPort: 53
+          name: dns-udp
+          protocol: UDP
+        - containerPort: 8083
+          name: http
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+        volumeMounts:
+        - mountPath: /opt/adguardhome/work
+          name: adguardhome-data-0
+        - mountPath: /opt/adguardhome/conf
+          name: adguardhome-data-1
+      volumes:
+      - name: adguardhome-data-0
+        persistentVolumeClaim:
+          claimName: adguardhome-data-0
+      - name: adguardhome-data-1
+        persistentVolumeClaim:
+          claimName: adguardhome-data-1

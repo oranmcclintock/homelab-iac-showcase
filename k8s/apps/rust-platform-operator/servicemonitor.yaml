@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rust-platform-operator
+  namespace: platform-rust
+  labels:
+    app.kubernetes.io/name: rust-platform-operator
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rust-platform-operator
+  namespaceSelector:
+    matchNames:
+      - platform-rust
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s

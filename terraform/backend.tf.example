@@ -1,0 +1,31 @@
+# Cloudflare R2 S3-compatible remote backend template for Terraform >= 1.10.
+#
+# Copy this file to terraform/backend.tf (gitignored) or pass the account-specific
+# endpoint via -backend-config at init time. Never commit real credentials.
+#
+# Required environment variables before running `terraform init`:
+#   export AWS_ACCESS_KEY_ID="<r2-access-key-id>"
+#   export AWS_SECRET_ACCESS_KEY="<r2-secret-access-key>"
+#
+# Example init command:
+#   terraform -chdir=terraform init \
+#     -backend-config="endpoints={s3=\"https://<cloudflare-account-id>.r2.cloudflarestorage.com\"}"
+
+terraform {
+  backend "s3" {
+    bucket = "homelab-terraform-state"
+    key    = "proxmox/homelab-k8s/terraform.tfstate"
+    region = "auto"
+
+    # Native S3 lockfile support (Terraform 1.10+); no DynamoDB table required.
+    use_lockfile = true
+
+    # Required flags for Cloudflare R2 S3 API compatibility.
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_requesting_account_id  = true
+    skip_metadata_api_check     = true
+    skip_s3_checksum            = true
+    use_path_style              = true
+  }
+}

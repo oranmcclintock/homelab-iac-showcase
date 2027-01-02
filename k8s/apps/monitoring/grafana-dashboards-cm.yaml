@@ -1,0 +1,189 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: default
+data:
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: homelab-dashboards
+        orgId: 1
+        folder: Homelab
+        type: file
+        disableDeletion: true
+        editable: false
+        updateIntervalSeconds: 60
+        options:
+          path: /etc/grafana/dashboards
+          foldersFromFilesStructure: false
+  blackbox-uptime.json: |
+    {
+      "uid": "blackbox-uptime-tls",
+      "title": "Blackbox Uptime & TLS",
+      "tags": ["blackbox", "uptime", "tls", "homelab"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "1m",
+      "time": { "from": "now-24h", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Endpoints Up",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+          "targets": [{ "expr": "count(probe_success == 1) or vector(0)", "refId": "A" }],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "thresholds" },
+              "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] }
+            }
+          }
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Endpoints Down",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+          "targets": [{ "expr": "count(probe_success == 0) or vector(0)", "refId": "A" }],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "thresholds" },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "red", "value": 1 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Total Monitored",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+          "targets": [{ "expr": "count(probe_success) or vector(0)", "refId": "A" }],
+          "fieldConfig": {
+            "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } }
+          }
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Soonest TLS Expiry (Days)",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+          "targets": [{ "expr": "min((probe_ssl_earliest_cert_expiry - time()) / 86400 and probe_ssl_earliest_cert_expiry > 0)", "refId": "A" }],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "d",
+              "decimals": 1,
+              "color": { "mode": "thresholds" },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "orange", "value": 7 },
+                  { "color": "green", "value": 14 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 5,
+          "type": "table",
+          "title": "Endpoint Status, 24h Uptime & TLS Expiry",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 12, "w": 24, "x": 0, "y": 4 },
+          "targets": [
+            { "expr": "probe_success", "format": "table", "instant": true, "refId": "A" },
+            { "expr": "avg_over_time(probe_success[24h]) * 100", "format": "table", "instant": true, "refId": "B" },
+            { "expr": "probe_duration_seconds * 1000", "format": "table", "instant": true, "refId": "C" },
+            { "expr": "(probe_ssl_earliest_cert_expiry - time()) / 86400 and probe_ssl_earliest_cert_expiry > 0", "format": "table", "instant": true, "refId": "D" }
+          ],
+          "transformations": [
+            { "id": "joinByField", "options": { "byField": "instance", "mode": "outer" } },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time 1": true, "Time 2": true, "Time 3": true, "Time 4": true,
+                  "__name__ 1": true, "__name__ 2": true, "__name__ 3": true, "__name__ 4": true,
+                  "job 1": true, "job 2": true, "job 3": true, "job 4": true,
+                  "namespace 1": true, "namespace 2": true, "namespace 3": true, "namespace 4": true,
+                  "probe_group 2": true, "probe_group 3": true, "probe_group 4": true
+                },
+                "renameByName": {
+                  "instance": "Endpoint",
+                  "probe_group 1": "Group",
+                  "Value #A": "Status",
+                  "Value #B": "24h Uptime %",
+                  "Value #C": "Latency (ms)",
+                  "Value #D": "TLS Days Left"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "Status" },
+                "properties": [
+                  { "id": "mappings", "value": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }] },
+                  { "id": "custom.cellOptions", "value": { "type": "color-background" } }
+                ]
+              },
+              {
+                "matcher": { "id": "byName", "options": "24h Uptime %" },
+                "properties": [{ "id": "unit", "value": "percent" }, { "id": "decimals", "value": 2 }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "Latency (ms)" },
+                "properties": [{ "id": "unit", "value": "ms" }, { "id": "decimals", "value": 0 }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "TLS Days Left" },
+                "properties": [
+                  { "id": "decimals", "value": 1 },
+                  { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "orange", "value": 7 }, { "color": "green", "value": 14 }] } },
+                  { "id": "custom.cellOptions", "value": { "type": "color-text" } }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "Probe Latency (seconds)",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 8, "w": 16, "x": 0, "y": 16 },
+          "targets": [{ "expr": "probe_duration_seconds", "legendFormat": "{{ instance }}", "refId": "A" }],
+          "fieldConfig": { "defaults": { "unit": "s" } }
+        },
+        {
+          "id": 7,
+          "type": "table",
+          "title": "Active Blackbox Alerts",
+          "datasource": { "type": "prometheus", "uid": "kps-prometheus" },
+          "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+          "targets": [{ "expr": "ALERTS{alertstate=\"firing\", alertname=~\"Blackbox.*|Endpoint.*|TlsCert.*\"}", "format": "table", "instant": true, "refId": "A" }],
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": { "Time": true, "__name__": true, "Value": true, "alertstate": true },
+                "renameByName": { "alertname": "Alert", "instance": "Endpoint", "severity": "Severity" }
+              }
+            }
+          ]
+        }
+      ]
+    }

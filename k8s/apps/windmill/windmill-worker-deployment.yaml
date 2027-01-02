@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: windmill-worker
+  name: windmill-worker
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: windmill-worker
+  template:
+    metadata:
+      labels:
+        app: windmill-worker
+    spec:
+      containers:
+      - name: windmill-worker
+        image: ghcr.io/windmill-labs/windmill:1.881.1
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          privileged: true
+        env:
+        - name: WINDMILL_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: homelab-secrets
+              key: WINDMILL_DB_PASSWORD
+        - name: DATABASE_URL
+          value: "postgres://postgres:$(WINDMILL_DB_PASSWORD)@windmill-db:5432/windmill?sslmode=disable"
+        - name: MODE
+          value: "worker"
+        - name: WORKER_GROUP
+          value: "default"
+        - name: FAVOR_UNSHARE_PID
+          value: "true"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 2Gi
+        volumeMounts:
+        - name: worker-cache
+          mountPath: /tmp/windmill/cache
+      volumes:
+      - name: worker-cache
+        emptyDir: {}

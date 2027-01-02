@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+  labels:
+    app: speedtest
+  name: speedtest
+  namespace: default
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: speedtest
+  template:
+    metadata:
+      labels:
+        app: speedtest
+    spec:
+      containers:
+      - env:
+        - name: PUID
+          value: '1000'
+        - name: PGID
+          value: '1000'
+        - name: TZ
+          value: Europe/London
+        - name: APP_KEY
+          valueFrom:
+            secretKeyRef:
+              name: speedtest-secrets
+              key: APP_KEY
+        image: lscr.io/linuxserver/speedtest-tracker:v1.15.3-ls187
+        imagePullPolicy: IfNotPresent
+        name: speedtest
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 15m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        volumeMounts:
+        - mountPath: /config
+          name: speedtest-data-0
+      volumes:
+      - name: speedtest-data-0
+        persistentVolumeClaim:
+          claimName: speedtest-data-0

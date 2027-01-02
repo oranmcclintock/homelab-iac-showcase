@@ -1,0 +1,7 @@
+# Supply sensitive values via TF_VAR_* environment variables or a gitignored terraform.tfvars
+proxmox_endpoint     = "https://192.0.2.10:8006/"
+proxmox_api_token    = "REPLACE_ME_VIA_TF_VAR_proxmox_api_token"
+tailscale_authkey    = "REPLACE_ME_VIA_TF_VAR_tailscale_authkey"
+github_pat           = "REPLACE_ME_VIA_TF_VAR_github_pat"
+ssh_public_key       = "ssh-ed25519 AAAA..."
+homelab_password_hash = "$6$..."

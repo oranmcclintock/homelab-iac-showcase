@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-iac-gitops
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+    app.kubernetes.io/part-of: homelab-observability
+data:
+  iac-gitops-observability.json: |
+    {
+      "uid": "iac-gitops-observability",
+      "title": "IaC & GitOps Observability (ArgoCD + Cluster)",
+      "tags": ["iac", "gitops", "argocd", "homelab"],
+      "timezone": "utc",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "ArgoCD Synced Apps",
+          "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
+          "targets": [
+            {
+              "expr": "count(argocd_app_info{sync_status=\"Synced\"})",
+              "legendFormat": "synced"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "ArgoCD OutOfSync Apps",
+          "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
+          "targets": [
+            {
+              "expr": "count(argocd_app_info{sync_status!=\"Synced\"}) or vector(0)",
+              "legendFormat": "out-of-sync"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "ArgoCD Healthy Apps",
+          "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
+          "targets": [
+            {
+              "expr": "count(argocd_app_info{health_status=\"Healthy\"})",
+              "legendFormat": "healthy"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "ArgoCD Degraded Apps",
+          "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
+          "targets": [
+            {
+              "expr": "count(argocd_app_info{health_status!=\"Healthy\"}) or vector(0)",
+              "legendFormat": "non-healthy"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "Node Memory & Root Disk Usage (%)",
+          "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+          "targets": [
+            {
+              "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100",
+              "legendFormat": "RAM %"
+            },
+            {
+              "expr": "(1 - (node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})) * 100",
+              "legendFormat": "Disk / %"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "Container Restarts (15m window)",
+          "gridPos": { "x": 12, "y": 5, "w": 12, "h": 8 },
+          "targets": [
+            {
+              "expr": "sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[15m])) > 0",
+              "legendFormat": "{{namespace}}/{{pod}}"
+            }
+          ]
+        }
+      ]
+    }

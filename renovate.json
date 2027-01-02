@@ -1,0 +1,33 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "kubernetes",
+    "argocd",
+    "github-actions",
+    "terraform",
+    "cargo"
+  ],
+  "kubernetes": {
+    "fileMatch": [
+      "k8s/.*\\.ya?ml$"
+    ]
+  },
+  "argocd": {
+    "fileMatch": [
+      "k8s/argocd/.*\\.ya?ml$"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Group non-major updates together",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "all non-major dependencies"
+    }
+  ]
+}

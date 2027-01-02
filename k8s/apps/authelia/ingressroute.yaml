@@ -1,0 +1,18 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: authelia-ingress
+  namespace: default
+  labels:
+    app: authelia
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`auth.homelab.example.com`)
+      services:
+        - name: authelia
+          port: 9091
+  tls:
+    certResolver: cloudflare
